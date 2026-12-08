@@ -10,6 +10,12 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+**Saving a script no longer fails on Godot 4.5 and 4.6.** Every `:w` on a
+`.gd` file raised an error there, which also kept moved breakpoints and
+override marks from following the edit. Godot 4.5 or newer and Neovim 0.10 or newer, unchanged.
+
 ### Fixed
 
 - Saving a script with `:w` no longer fails on Godot 4.5 and 4.6 with
@@ -256,6 +262,7 @@ signal and override signs, the editor's colors and the run shortcuts.
 - Asset Library packaging, and a release workflow that publishes the addon
   zip when a version tag is pushed.
 
+[0.6.1]: https://github.com/gdey/godotnvim/releases/tag/v0.6.1
 [0.6.0]: https://github.com/gdey/godotnvim/releases/tag/v0.6.0
 [0.5.0]: https://github.com/gdey/godotnvim/releases/tag/v0.5.0
 [0.4.0]: https://github.com/gdey/godotnvim/releases/tag/v0.4.0
