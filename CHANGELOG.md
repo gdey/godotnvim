@@ -10,6 +10,14 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving a script with `:w` no longer fails on Godot 4.5 and 4.6 with
+  "Nonexistent function 'reload_open_files'". The error also skipped the
+  rest of the save handling, so breakpoints moved by the edit and override
+  marks didn't follow it. `ScriptEditor.reload_open_files()` only exists
+  from Godot 4.7, so the plugin now calls it only there.
+
 ## [0.6.0] - 2026-11-17
 
 **Neovim 0.10 or newer is now required** (Godot 4.5 or newer, unchanged).
