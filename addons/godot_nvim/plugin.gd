@@ -348,8 +348,10 @@ func _on_file_saved(path: String, breakpoints: Array) -> void:
 			res.parse(text)
 	if path.get_extension() != "gd":
 		return
+	# ScriptEditor.reload_open_files() is new in Godot 4.7.
 	var se := EditorInterface.get_script_editor()
-	se.reload_open_files()
+	if se.has_method("reload_open_files"):
+		se.call("reload_open_files")
 	# The script's extends line may have changed.
 	_sync_overrides(path)
 	# Edits move Neovim's signs; make Godot's list follow them.
