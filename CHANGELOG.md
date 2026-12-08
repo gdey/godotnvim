@@ -13,7 +13,7 @@ The release workflow turns a version's section into its GitHub release notes.
 **Godot 4.8 support.** Godot 4.8 puts each main screen in a dock of its own,
 which stopped Neovim as the editor started and opened scripts in Godot's own
 script editor; the Neovim screen now works on 4.8 as before (tested on
-4.8-rc1; Godot 4.5 or newer, unchanged).
+4.8-rc2; Godot 4.5 or newer, unchanged).
 
 ### Fixed
 
@@ -23,7 +23,7 @@ script editor; the Neovim screen now works on 4.8 as before (tested on
   its messages while the editor lays out, and turning the plugin off no
   longer leaks its dock.
 
-  ![Neovim screen in Godot 4.8-rc1](docs/screenshots/godot-4.8.png)
+  ![Neovim screen in Godot 4.8-rc2](docs/screenshots/godot-4.8.png)
 - Tests now run on Godot 4.8 (beta) in CI as well as 4.7.1.
 
 ## [0.6.0] - 2026-11-17
