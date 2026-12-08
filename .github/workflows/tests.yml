@@ -24,7 +24,7 @@ jobs:
         include:
           # The next Godot release: change it to 4.8-stable once it is out.
           - nvim: "0.11.4"
-            godot: "4.8-rc1"
+            godot: "4.8-rc2"
     env:
       GODOT_VERSION: ${{ matrix.godot }}
     name: test (Godot ${{ matrix.godot }}, Neovim ${{ matrix.nvim }})
