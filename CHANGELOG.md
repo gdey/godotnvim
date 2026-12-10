@@ -8,6 +8,8 @@ Each version starts with a summary of at most three sentences, then has
 Added, Removed and Fixed sections, with a screenshot for each major feature.
 The release workflow turns a version's section into its GitHub release notes.
 
+## [Unreleased]
+
 ## [0.7.0] - 2026-12-10
 
 **Godot 4.8 support, and more of the script editor.** The Neovim screen now
@@ -306,6 +308,7 @@ signal and override signs, the editor's colors and the run shortcuts.
 - Asset Library packaging, and a release workflow that publishes the addon
   zip when a version tag is pushed.
 
+[0.7.0]: https://github.com/gdey/godotnvim/releases/tag/v0.7.0
 [0.6.1]: https://github.com/gdey/godotnvim/releases/tag/v0.6.1
 [0.6.0]: https://github.com/gdey/godotnvim/releases/tag/v0.6.0
 [0.5.0]: https://github.com/gdey/godotnvim/releases/tag/v0.5.0
