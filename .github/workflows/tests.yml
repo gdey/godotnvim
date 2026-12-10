@@ -105,8 +105,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq libwayland-bin
           pip install scons
+          # raycast (Embree) only serves occlusion culling and lightmap
+          # baking, which the tests don't touch, and its link fails with
+          # this configuration (undefined embree::BVHN<4> symbols).
           scons platform=linuxbsd target=editor accesskit=no module_mono_enabled=no \
-            debug_symbols=no cache_path=../scons-cache cache_limit=4 -j"$(nproc)"
+            module_raycast_enabled=no debug_symbols=no cache_path=../scons-cache cache_limit=4 -j"$(nproc)"
           mkdir ../godot-bin
           cp bin/godot.linuxbsd.editor.x86_64 ../godot-bin/godot
 
