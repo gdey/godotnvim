@@ -10,6 +10,48 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+**Godot 4.8 support, and more of the script editor.** The Neovim screen now
+works on Godot 4.8 (tested on 4.8-stable). An arrow marks the line the
+debugger stopped at, connecting a signal adds its method in Neovim, and Find
+in Files results open in Neovim. Godot 4.5 or newer, unchanged.
+
+### Added
+
+- While the debugger is stopped, `▶` marks the line it stopped at, as in
+  Godot's script editor. It follows the stack frame you pick, and goes away
+  when the project continues or stops. Highlight group `GodotExecutingLine`,
+  glyph `vim.g.godot_nvim_executing_sign`.
+
+  ![Stopped at a breakpoint: an arrow on the line in Neovim](docs/screenshots/debugger-current-line.png)
+- Connecting a signal in the Node dock adds its method to the script in
+  Neovim, with the cursor in its body, or jumps to it if the script already
+  has it. Before, Godot's hidden script editor wrote the method into the
+  file on disk, behind Neovim's back, and the next `:w` in Neovim dropped it.
+
+  ![Connecting the Start button's pressed signal adds its method in Neovim](docs/screenshots/signal-method.png)
+- Language server errors and warnings are underlined in Godot 4.8's new
+  error and warning underline colors. Older versions don't have these
+  settings, so errors use the brace mismatch color and warnings use the
+  warning comment marker color.
+
+  ![An error and a warning underlined in Godot 4.8's colors](docs/screenshots/diagnostics.png)
+
+### Fixed
+
+- Find in Files results opened in Godot's hidden script editor; they now
+  open in Neovim at the match. Replace in Files now reloads the Neovim
+  buffers of the files it changed. Buffers with unsaved changes keep them,
+  with a warning.
+
+- **Godot 4.8:** the Neovim screen stayed empty, because moving it into its
+  dock stopped Neovim, and opening a script showed Godot's Script screen
+  instead of Neovim. Neovim also no longer starts in a window too small for
+  its messages while the editor lays out, and turning the plugin off no
+  longer leaks its dock.
+
+  ![Neovim screen in Godot 4.8-stable](docs/screenshots/godot-4.8.png)
+- Tests now run on Godot 4.8 in CI as well as 4.7.1.
+
 ## [0.6.1] - 2026-12-08
 
 **Saving a script no longer fails on Godot 4.5 and 4.6.** Every `:w` on a
