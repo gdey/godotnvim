@@ -10,10 +10,13 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
 **Godot 4.8 support, and more of the script editor.** The Neovim screen now
 works on Godot 4.8 (tested on 4.8-stable). An arrow marks the line the
 debugger stopped at, connecting a signal adds its method in Neovim, and Find
-in Files results open in Neovim. Godot 4.5 or newer, unchanged.
+in Files results open in Neovim. Godot 4.5 or newer and Neovim 0.10 or
+newer, unchanged.
 
 ### Added
 
@@ -42,7 +45,6 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
   open in Neovim at the match. Replace in Files now reloads the Neovim
   buffers of the files it changed. Buffers with unsaved changes keep them,
   with a warning.
-
 - **Godot 4.8:** the Neovim screen stayed empty, because moving it into its
   dock stopped Neovim, and opening a script showed Godot's Script screen
   instead of Neovim. Neovim also no longer starts in a window too small for
@@ -304,6 +306,7 @@ signal and override signs, the editor's colors and the run shortcuts.
 - Asset Library packaging, and a release workflow that publishes the addon
   zip when a version tag is pushed.
 
+[0.7.0]: https://github.com/gdey/godotnvim/releases/tag/v0.7.0
 [0.6.1]: https://github.com/gdey/godotnvim/releases/tag/v0.6.1
 [0.6.0]: https://github.com/gdey/godotnvim/releases/tag/v0.6.0
 [0.5.0]: https://github.com/gdey/godotnvim/releases/tag/v0.5.0

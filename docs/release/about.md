@@ -15,9 +15,10 @@ the parts of Godot's script editor that matter keep working.
   Godot's color picker, and an icon before each `preload` or `load` path
   opens the file or picks another.
 - **Debugger:** breakpoints show in the gutter and stay in sync with Godot's
-  debugger both ways.
-- **Signs:** methods that signals connect to, and methods that override a base
-  class, are marked as in Godot's script editor.
+  debugger both ways, and an arrow marks the line the game stopped at.
+- **Signals:** methods that signals connect to, and methods that override a
+  base class, are marked as in Godot's script editor, and connecting a signal
+  adds its method in Neovim.
 - **Running:** Godot's run, pause and stop shortcuts work while you type, and
   `:GodotRunFile` runs an `EditorScript`.
 - **Format on save** with `gdscript-formatter` or `gdformat`.
