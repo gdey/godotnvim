@@ -57,6 +57,20 @@
   text: >-
     Signs mark connected and overriding methods, and the Signals dock's Go to
     Method opens the method in Neovim.
+- title: Debugger
+  image: debugger-current-line.webp
+  alt: Stopped at a breakpoint, with an arrow on the line in Neovim
+  docs: debugger
+  text: >-
+    Breakpoints stay in sync with Godot's debugger, and an arrow marks the
+    line the game stopped at, following the stack frame you pick.
+- title: Signal methods
+  image: signal-method.webp
+  alt: Connecting the Start button's pressed signal adds its method in Neovim
+  docs: signal-connections-and-overrides
+  text: >-
+    Connecting a signal in the Node dock adds its method in Neovim, with the
+    cursor in its body.
 - title: Run from Neovim
   image: run-file.webp
   alt: GodotRunFile runs an EditorScript and its output shows in the Output panel

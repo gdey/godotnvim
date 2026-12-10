@@ -24,6 +24,7 @@ func _init() -> void:
 	await _test_view_drop()
 	await _test_view_colors()
 	await _test_view_resources()
+	await _test_script_editor_parity()
 	await _test_session()
 	await _test_clean()
 	await _test_scene_tabs()
@@ -845,6 +846,92 @@ func _test_view_colors() -> void:
 	view.rpc.request("nvim_command", ["silent edit!"])
 	view.stop()
 	view.queue_free()
+
+
+## Godot's script editor features 0.7 adds: the debugger's current line,
+## signal methods from the Node dock, Replace in Files and 4.8's underline
+## colors.
+func _test_script_editor_parity() -> void:
+	print("script editor parity")
+	var mk: Callable = load("res://addons/godot_nvim/plugin.gd").make_function
+	check(mk.call("_on_hit", PackedStringArray(["body: Node2D", "source:Button"]), true)
+		== PackedStringArray(["func _on_hit(body: Node2D, source: Button) -> void:", "\tpass # Replace with function body."]),
+		"make_function with type hints: %s" % [mk.call("_on_hit", PackedStringArray(["body: Node2D", "source:Button"]), true)])
+	check(mk.call("_on_hit", PackedStringArray(["body: Node2D"]), false)[0] == "func _on_hit(body):", "make_function without type hints")
+	check(mk.call("_on_pressed", PackedStringArray(), true)[0] == "func _on_pressed() -> void:", "make_function without arguments")
+	var colors := {"brace_mismatch_color": "#ff3333", "comment_markers/warning_color": "#ffcc00"}
+	load("res://addons/godot_nvim/theme_colors.gd").add_fallbacks(colors)
+	check(colors.get("error_underline_color") == "#ff3333" and colors.get("warning_underline_color") == "#ffcc00",
+		"before 4.8, underlines take the brace mismatch and warning marker colors: %s" % [colors])
+	colors = {"brace_mismatch_color": "#ff3333", "error_underline_color": "#ff0000"}
+	load("res://addons/godot_nvim/theme_colors.gd").add_fallbacks(colors)
+	check(colors.get("error_underline_color") == "#ff0000", "4.8's own underline color wins")
+
+	var view := NvimView.new()
+	view.nvim_path = _nvim_path()
+	view.nvim_args = PackedStringArray(["--clean", "-n"])
+	view.size = Vector2(800, 400)
+	root.add_child(view)
+	check(view.start() == OK, "view starts nvim")
+	check(await _wait(func(): return view.attached and view.entered), "view entered")
+	var path := OS.get_cache_dir().path_join("godot_nvim_parity.gd")
+	FileAccess.open(path, FileAccess.WRITE).store_string("extends Node\n\n\nfunc _ready() -> void:\n\tpass\n")
+	view.open_file(path)
+	var lua := func(code: String) -> Variant:
+		var r: Array = view.rpc.request_sync("nvim_exec_lua", [code, []])
+		return r[1] if r[0] == null else "error: %s" % [r[0]]
+	check(await _wait(func(): return lua.call("return vim.fn.expand('%:t')") == "godot_nvim_parity.gd"), "file open")
+
+	# The debugger's current line.
+	var exec_lua := "local ns = vim.api.nvim_get_namespaces().godot_nvim_executing local r = {} for _, m in ipairs(vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {details = true})) do table.insert(r, {m[2], vim.trim(m[4].sign_text), m[4].sign_hl_group}) end return r"
+	view.set_executing(path, 4)
+	check(await _wait(func(): return lua.call(exec_lua) == [[3, "▶", "GodotExecutingLine"]]), "an arrow on the current line: %s" % [lua.call(exec_lua)])
+	view.set_executing("", 0)
+	check(await _wait(func(): return lua.call(exec_lua) == []), "continuing clears the arrow: %s" % [lua.call(exec_lua)])
+
+	# A signal's method: added at the end, then found rather than added again.
+	var lines: PackedStringArray = mk.call("_on_button_pressed", PackedStringArray(["value: int"]), true)
+	var buf_text := "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n')"
+	check(view.add_function(path, "_on_button_pressed", lines), "add_function accepted")
+	var want := "extends Node\n\n\nfunc _ready() -> void:\n\tpass\n\n\nfunc _on_button_pressed(value: int) -> void:\n\tpass # Replace with function body."
+	check(await _wait(func(): return lua.call(buf_text) == want), "the method is added after two blank lines: %s" % [lua.call(buf_text)])
+	check(lua.call("return vim.api.nvim_win_get_cursor(0)") == [9, 1], "cursor in the new method's body: %s" % [lua.call("return vim.api.nvim_win_get_cursor(0)")])
+	check(lua.call("return vim.bo.modified") == true, "the buffer is left unsaved")
+	view.rpc.request("nvim_win_set_cursor", [0, [1, 0]])
+	view.add_function(path, "_ready", mk.call("_ready", PackedStringArray(), true))
+	check(await _wait(func(): return lua.call("return vim.api.nvim_win_get_cursor(0)") == [5, 1]), "an existing method is jumped to: %s" % [lua.call("return vim.api.nvim_win_get_cursor(0)")])
+	check(lua.call(buf_text) == want, "and not added again")
+	view.rpc.request("nvim_command", ["silent edit!"])
+	view.rpc.request("nvim_command", ["setlocal expandtab shiftwidth=4"])
+	view.add_function(path, "_on_timeout", mk.call("_on_timeout", PackedStringArray(), true))
+	check(await _wait(func(): return lua.call("return vim.fn.getline('$')") == "    pass # Replace with function body."), "indented with spaces under expandtab: %s" % [lua.call("return vim.fn.getline('$')")])
+
+	# Replace in Files: unmodified buffers reload, modified ones stay.
+	view.rpc.request("nvim_command", ["silent edit!"])
+	FileAccess.open(path, FileAccess.WRITE).store_string("extends Node2D\n")
+	view.reload_files(PackedStringArray([path]))
+	check(await _wait(func(): return lua.call("return vim.fn.getline(1)") == "extends Node2D"), "an unmodified buffer reloads: %s" % [lua.call("return vim.fn.getline(1)")])
+	view.rpc.request("nvim_command", ["normal! Ochanged"])
+	FileAccess.open(path, FileAccess.WRITE).store_string("extends Control\n")
+	view.rpc.request("nvim_command", ["messages clear"])
+	view.reload_files(PackedStringArray())
+	await _wait(func(): return lua.call("return vim.trim(vim.fn.execute('messages'))") != "", 1000)
+	check(lua.call("return vim.fn.getline(1)") == "changed", "a modified buffer is kept: %s" % [lua.call("return vim.fn.getline(1)")])
+	view.reload_files(PackedStringArray([path]))
+	check(await _wait(func(): return String(lua.call("return vim.fn.execute('messages')")).contains("parity.gd changed on disk; kept your unsaved changes")), "and a warning says so: %s" % [lua.call("return vim.fn.execute('messages')")])
+
+	# Underline colors.
+	view.rpc.request("nvim_exec_lua", ["godot_nvim.set_theme(...)", [{"background_color": "#202020", "text_color": "#eeeeee", "dark": true,
+		"error_underline_color": "#ff0000", "warning_underline_color": "#e3b233", "executing_line_color": "#fae345"}]])
+	var hl := func(name: String) -> Variant:
+		return lua.call("local h = vim.api.nvim_get_hl(0, {name = '%s'}) return {h.sp or h.fg or -1, h.undercurl or false}" % [name])
+	check(await _wait(func(): return hl.call("DiagnosticUnderlineError") == [0xff0000, true]), "error underline color: %s" % [hl.call("DiagnosticUnderlineError")])
+	check(hl.call("DiagnosticUnderlineWarn") == [0xe3b233, true], "warning underline color: %s" % [hl.call("DiagnosticUnderlineWarn")])
+	check(hl.call("GodotExecutingLine")[0] == 0xfae345, "current line arrow color: %s" % [hl.call("GodotExecutingLine")])
+	view.rpc.request("nvim_command", ["silent edit!"])
+	view.stop()
+	view.queue_free()
+	DirAccess.remove_absolute(path)
 
 
 func _test_view_resources() -> void:

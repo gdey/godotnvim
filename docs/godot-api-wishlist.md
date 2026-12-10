@@ -38,6 +38,9 @@ same from 4.5 to 4.7 unless a section says otherwise.
 | 10 | `_handles` checks the unexposed `TextFile` class; Godot's editors still load text files and shaders | Internal class name | Expose `TextFile`; a file-open hook |
 | 11 | Re-implement the script editor's drop text | Behaviour drifts with Godot | `ScriptEditor.get_drop_text()` |
 | 12 | Re-implement the override and connection gutter lookups, and poll connections | Behaviour drifts with Godot | `ScriptEditor.get_method_markers()` and a change signal |
+| 13 | Take over `script_add_function_request` by disconnecting Godot's handlers | Matches handler classes by name; copies `make_function` | Covered by 1, or a claimable `function_requested` |
+| 14 | Follow Find in Files results and Replace in Files into Neovim | Finds `FindInFilesContainer` by class name | Covered by 1, plus a `files_modified(paths)` signal |
+| 15 | Mark the debugger's current line from `EditorDebuggerNode`'s signals | Finds `EditorDebuggerNode` by class name | `EditorDebuggerPlugin._set_execution(script, line)` |
 
 Items 1 and 3 are the big ones. With a way to claim script editing, and a
 breakpoint API that doesn't live in the script editor's tabs, most of the
@@ -562,6 +565,107 @@ signal scene_connections_changed
 - *Today:* we send method, signal and node names from the edited scene to
   Neovim as RPC arguments; the Lua side places signs with them and doesn't
   build Vim commands from them. A crafted scene can't run commands this way.
+- *Proposed API:* read-only. Low risk.
+
+**Related upstream.** None found.
+
+## 13. Adding a signal's method
+
+**Where:** `plugin.gd` `_hook_add_function`, `make_function`.
+
+**What we do.** Connecting a signal in the Node dock emits EditorNode's
+`script_add_function_request`. Godot's script editor (`ScriptEditor`, or
+`DocumentEditorContainer` from 4.8) answers by adding the method to its own
+copy of the script and saving the file; the language server
+(`GDScriptWorkspace`) sends the same method to its client as a workspace
+edit. With Neovim editing the file, the first writes under Neovim's buffer,
+and the next `:w` drops the method. We disconnect those handlers by class
+name, add the method in Neovim ourselves with a copy of
+`GDScriptLanguage::make_function`, and call Godot's handlers for built-in
+scripts and other languages. The handlers are reconnected when the plugin
+is turned off.
+
+**Why it's fragile.** It depends on the handlers' class names, and the
+method text can drift from Godot's.
+
+**Proposed API.** 1 covers it, if a claimed script also claims this request.
+Short of that, let a plugin take the request, and expose the language's
+template:
+
+```gdscript
+# EditorPlugin: return true to add the method yourself.
+func _add_script_function(script: Script, function: StringName, args: PackedStringArray) -> bool
+# ScriptLanguage (exposed): the method text the script editor would add.
+func make_function(class_name: String, function: String, args: PackedStringArray) -> String
+```
+
+**Security concerns.**
+
+- *Today:* the method and argument names come from the edited scene and go
+  to Neovim as RPC arguments, inserted as buffer text; no Vim command is
+  built from them.
+- *Proposed API:* the same data, through a hook only enabled plugins get.
+  Low risk.
+
+**Related upstream.** The external-editor issues in 2.
+
+## 14. Find and Replace in Files
+
+**Where:** `plugin.gd` `_hook_find_in_files`.
+
+**What we do.** Clicking a Find in Files result calls
+`ScriptEditor::_on_find_in_files_result_selected`, which opens the file in
+the script editor directly. Replace in Files writes the files on disk and
+reloads only the script editor's tabs. We find the results panel by class
+name (`FindInFilesContainer` on 4.7 and 4.8, `FindInFilesPanel` on 4.5),
+follow `result_selected` into Neovim, and on `files_modified` reload the
+Neovim buffers that have no unsaved changes. 4.7 and 4.8 don't say which
+files changed, so every buffer is checked.
+
+**Why it's fragile.** Internal class names that already changed once, and
+signal arguments that changed between 4.5 and 4.7.
+
+**Proposed API.** 1 covers opening results. For replacing, a signal with the
+changed paths:
+
+```gdscript
+# EditorInterface: Godot changed these files on disk itself.
+signal files_modified(paths: PackedStringArray)
+```
+
+**Security concerns.**
+
+- *Today:* paths and positions come from Godot's own search results. Reload
+  only rereads files Neovim already has open.
+- *Proposed API:* read-only. Low risk.
+
+**Related upstream.** None found.
+
+## 15. The debugger's current line
+
+**Where:** `plugin.gd` `_hook_debugger_node`.
+
+**What we do.** `EditorDebuggerNode` tells the script editor where the
+debugger stopped with its `set_execution(script, line)` and
+`clear_execution(script)` signals. `EditorDebuggerPlugin` gets
+`_goto_script_line` but nothing that says "this is the current line", nor
+when it stops being one. We find `EditorDebuggerNode` by class name and
+connect to both signals (the same from 4.5 to 4.8).
+
+**Why it's fragile.** An internal class and its signals.
+
+**Proposed API.**
+
+```gdscript
+# EditorDebuggerPlugin: the debugger stopped at, or left, a line.
+func _set_execution(script: Script, line: int) -> void
+func _clear_execution(script: Script) -> void
+```
+
+**Security concerns.**
+
+- *Today:* read-only; a script path and a line number go to Neovim as RPC
+  arguments.
 - *Proposed API:* read-only. Low risk.
 
 **Related upstream.** None found.

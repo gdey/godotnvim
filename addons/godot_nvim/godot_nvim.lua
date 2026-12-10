@@ -755,6 +755,53 @@ end
 vim.api.nvim_create_user_command("GodotToggleBreakpoint", function() M.toggle_breakpoint() end,
   { desc = "Toggle a Godot debugger breakpoint on the cursor line" })
 
+-- Current line --------------------------------------------------------------
+-- While the debugger is stopped, an arrow marks the line it stopped at (or
+-- the stack frame picked in the debugger), as Godot's script editor does.
+-- Godot pushes it with set_executing and clears it on continue and stop.
+
+local exec_ns = vim.api.nvim_create_namespace("godot_nvim_executing")
+local function define_executing_highlight()
+  vim.api.nvim_set_hl(0, "GodotExecutingLine", { default = true, link = "DiagnosticWarn" })
+end
+define_executing_highlight()
+vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = define_executing_highlight })
+
+-- { absolute path, 1-based line } or nil
+M.executing = nil
+
+local function apply_executing(buf)
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return
+  end
+  vim.api.nvim_buf_clear_namespace(buf, exec_ns, 0, -1)
+  local e = M.executing
+  if e and bufname(buf) == e[1] and e[2] >= 1 and e[2] <= vim.api.nvim_buf_line_count(buf) then
+    vim.api.nvim_buf_set_extmark(buf, exec_ns, e[2] - 1, 0, {
+      sign_text = vim.g.godot_nvim_executing_sign or "▶",
+      sign_hl_group = "GodotExecutingLine",
+      -- Above breakpoints and method signs (extmark signs default to 4096),
+      -- which share the column.
+      priority = 5000,
+    })
+  end
+end
+
+-- [path] "" clears the arrow.
+function M.set_executing(path, line)
+  M.executing = path ~= "" and { vim.fs.normalize(path), line } or nil
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    apply_executing(buf)
+  end
+end
+
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufWinEnter" }, {
+  group = group,
+  callback = function(ev)
+    apply_executing(ev.buf)
+  end,
+})
+
 -- Running -------------------------------------------------------------------
 -- The editor's run bar, from Neovim. Godot's own shortcuts for these (F5..F8,
 -- or Cmd+B, Cmd+R, ... on macOS) pass through the view to the editor too.
@@ -1076,10 +1123,16 @@ function M.apply_theme()
     ["@lsp.type.property"] = { link = "@property" },
     ["@lsp.type.parameter"] = { link = "@variable.parameter" },
     -- Diagnostics
+    -- Godot 4.8 underlines errors and warnings in these colors; on older
+    -- versions they fall back to brace_mismatch_color and the warning
+    -- comment marker color (see theme_colors.gd).
     DiagnosticError = { fg = c.brace_mismatch_color },
-    DiagnosticUnderlineError = { undercurl = true, sp = c.brace_mismatch_color },
+    DiagnosticUnderlineError = { undercurl = true, sp = c.error_underline_color },
+    DiagnosticWarn = { fg = c.warning_underline_color },
+    DiagnosticUnderlineWarn = { undercurl = true, sp = c.warning_underline_color },
     -- This plugin's signs
     GodotBreakpoint = { fg = c.breakpoint_color },
+    GodotExecutingLine = { fg = c.executing_line_color },
   }
   for name, spec in pairs(groups) do
     if spec.link or next(spec) ~= nil then
@@ -1196,6 +1249,81 @@ function M.open_method(path, name)
     vim.cmd("normal! ^zz")
   else
     vim.notify("No func " .. name .. "() in " .. vim.fn.fnamemodify(path, ":t"), vim.log.levels.WARN)
+  end
+end
+
+-- Connecting a signal in Godot's Node dock asks the script editor for the
+-- method. Like Godot, jump to it when [path] has it, and otherwise add
+-- [lines] (from Godot, indented with tabs) at the end. The buffer is left
+-- unsaved, like any edit: saving a scene or running the project writes it.
+function M.add_function(path, name, lines)
+  M.open(path, 0, 0)
+  local buf = vim.api.nvim_get_current_buf()
+  local l = func_lines(buf)[name]
+  if not l then
+    local indent = vim.bo[buf].expandtab and string.rep(" ", vim.fn.shiftwidth()) or "\t"
+    local n = vim.api.nvim_buf_line_count(buf)
+    local last = n -- the last line that isn't blank, 0 for none
+    while last > 0 and vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1]:match("^%s*$") do
+      last = last - 1
+    end
+    -- Two blank lines before it, as between Godot's functions.
+    local add = {}
+    if last > 0 then
+      for _ = n - last + 1, 2 do
+        table.insert(add, "")
+      end
+    end
+    for _, line in ipairs(lines) do
+      local tabs, rest = line:match("^(\t*)(.*)$")
+      table.insert(add, string.rep(indent, #tabs) .. rest)
+    end
+    if last == 0 then
+      vim.api.nvim_buf_set_lines(buf, 0, n, false, add)
+      l = 1
+    else
+      vim.api.nvim_buf_set_lines(buf, n, n, false, add)
+      l = n + #add - #lines + 1
+    end
+  end
+  -- On the body's first line, after its indent, as Godot puts the caret.
+  local body = vim.api.nvim_buf_get_lines(buf, l, l + 1, false)[1]
+  if body then
+    vim.api.nvim_win_set_cursor(0, { l + 1, #(body:match("^%s*")) })
+  else
+    vim.api.nvim_win_set_cursor(0, { l, 0 })
+  end
+  vim.cmd("normal! zz")
+end
+
+-- Godot's Replace in Files wrote [paths] (absolute; all files when empty).
+-- Reload the buffers that have no unsaved changes; warn about the others.
+function M.reload_files(paths)
+  local want = {}
+  for _, p in ipairs(paths) do
+    want[vim.fs.normalize(p)] = true
+  end
+  local kept = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = bufname(buf)
+    if vim.api.nvim_buf_is_loaded(buf) and name ~= "" and (#paths == 0 or want[name]) then
+      if vim.bo[buf].modified then
+        if #paths > 0 then
+          table.insert(kept, vim.fn.fnamemodify(name, ":t"))
+        end
+      else
+        local autoread = vim.bo[buf].autoread
+        vim.bo[buf].autoread = true
+        pcall(vim.cmd.checktime, buf)
+        vim.bo[buf].autoread = autoread
+      end
+    end
+  end
+  -- Short enough not to ask for Enter.
+  if #kept == 1 then
+    vim.notify("godot_nvim: " .. kept[1] .. " changed on disk; kept your unsaved changes", vim.log.levels.WARN)
+  elseif #kept > 1 then
+    vim.notify("godot_nvim: " .. #kept .. " files changed on disk; kept your unsaved changes", vim.log.levels.WARN)
   end
 end
 

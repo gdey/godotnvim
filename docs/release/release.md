@@ -29,7 +29,7 @@ git pull --ff-only
 ### Tag version and push 
 
 ```textbox {#version_string var=VersionString}
-0.6.0
+0.6.1
 ```
 
 ```zsh {#git_tag depends=git_fetch_main}
@@ -41,5 +41,5 @@ git tag v${MDSH_VAR_VersionString} && git push origin v${MDSH_VAR_VersionString}
 
 After witch go to the [godot engine asset store](https://store.godotengine.org/asset/gdey/godotnvim/)'s page for the plugin, and use the information from [store/assets-store.md](../store/asset-store.md) to fill in the page.
 
-You should be able to get the [zip here](https://github.com/gdey/godotnvim/releases/tag/{{$MDSH_VAR_VersionString:"0.6.0"}}):
-https://github.com/gdey/godotnvim/releases/download/v{{$MDSH_VAR_VersionString:"0.6.0"}}/godot_nvim-{{$MDSH_VAR_VersionString:"0.6.0"}}.zip
+You should be able to get the [zip here](https://github.com/gdey/godotnvim/releases/tag/{{$MDSH_VAR_VersionString:"0.6.1"}}):
+https://github.com/gdey/godotnvim/releases/download/v{{$MDSH_VAR_VersionString:"0.6.1"}}/godot_nvim-{{$MDSH_VAR_VersionString:"0.6.1"}}.zip
