@@ -1,0 +1,84 @@
+# Keeps the godot-master branch current with main. godot-master tracks
+# Godot's master branch (the next Godot version): its Tests workflow builds
+# Godot master from source and runs the tests on it. Work that needs an API
+# only Godot master has goes to godot-master (PRs target it), so main and its
+# releases stay on the stable Godot versions.
+#
+# On every push to main this merges main into godot-master and runs the tests
+# there. If the merge conflicts, it opens a PR from sync/main-to-godot-master
+# (main's tip) into godot-master; resolve the conflicts on that PR's branch
+# and merge it. While that PR is open, later runs leave it alone.
+#
+# Every Monday it also runs the tests on godot-master, so a change in Godot
+# master that breaks the plugin shows up even when main is quiet.
+#
+# Needs Settings → Actions → General → "Allow GitHub Actions to create and
+# approve pull requests" for the conflict PR. Pushes and PRs made with the
+# workflow's token don't start other workflows, so this starts the tests
+# itself; a conflict PR's checks start when someone pushes to it.
+#
+# When the next Godot version is stable, merge godot-master into main (and,
+# if needed, fork a godot-X.Y branch for the version after it).
+name: Sync godot-master
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: sync-godot-master
+  cancel-in-progress: false
+
+env:
+  TARGET: godot-master
+  SYNC_BRANCH: sync/main-to-godot-master
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET }}
+          fetch-depth: 0
+
+      - name: Merge main into ${{ env.TARGET }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          if git merge-base --is-ancestor origin/main HEAD; then
+            echo "$TARGET already has main."
+            if [ "${{ github.event_name }}" != push ]; then
+              gh workflow run tests.yml --ref "$TARGET"
+            fi
+            exit 0
+          fi
+          if git merge --no-edit -m "Merge main into $TARGET" origin/main; then
+            git push origin "HEAD:$TARGET"
+            gh workflow run tests.yml --ref "$TARGET"
+            exit 0
+          fi
+          git merge --abort
+          open=$(gh pr list --head "$SYNC_BRANCH" --base "$TARGET" --state open --json url --jq '.[0].url')
+          if [ -n "$open" ]; then
+            echo "::warning::main conflicts with $TARGET; resolve $open first."
+            exit 0
+          fi
+          git push --force origin "origin/main:refs/heads/$SYNC_BRANCH"
+          gh pr create --head "$SYNC_BRANCH" --base "$TARGET" \
+            --title "Merge main into $TARGET" \
+            --body "main no longer merges cleanly into \`$TARGET\`. Merge \`$TARGET\` into this branch, resolve the conflicts, push, and merge this PR.
+
+          Opened by the Sync godot-master workflow."
+          echo "::warning::main conflicts with $TARGET; opened a PR to resolve it."
