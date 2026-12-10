@@ -309,6 +309,36 @@ func set_skip_breakpoints(skip: bool) -> void:
 		rpc.request("nvim_exec_lua", ["godot_nvim.set_skip_breakpoints(...)", [skip]])
 
 
+## Marks [param line] (1-based) of [param path] as the line the debugger
+## stopped at; an empty [param path] clears the mark.
+func set_executing(path: String, line: int) -> void:
+	if attached:
+		rpc.request("nvim_exec_lua", ["godot_nvim.set_executing(...)",
+			[ProjectSettings.globalize_path(path) if path != "" else "", line]])
+
+
+## Opens [param path] at method [param method_name], adding [param lines]
+## (the method, indented with tabs) at the end when there is no such method.
+## Returns false when Neovim can't take it yet.
+func add_function(path: String, method_name: String, lines: PackedStringArray) -> bool:
+	if not attached or not entered:
+		return false
+	_last_file = ProjectSettings.globalize_path(path)
+	grab_focus()
+	rpc.request("nvim_exec_lua", ["godot_nvim.add_function(...)", [_last_file, method_name, lines]])
+	return true
+
+
+## Reloads the buffers of [param paths] after Godot changed the files on
+## disk, all buffers when it's empty. Buffers with unsaved changes are kept.
+func reload_files(paths: PackedStringArray) -> void:
+	if attached:
+		var abs_paths := PackedStringArray()
+		for p in paths:
+			abs_paths.append(ProjectSettings.globalize_path(p))
+		rpc.request("nvim_exec_lua", ["godot_nvim.reload_files(...)", [abs_paths]])
+
+
 ## Shows [param msg] in Neovim with vim.notify; [param level] is a
 ## vim.log.levels value (2 info, 3 warn, 4 error).
 func notify(msg: String, level := 2) -> void:

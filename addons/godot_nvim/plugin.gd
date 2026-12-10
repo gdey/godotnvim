@@ -64,6 +64,17 @@ var _signals_tree: Tree
 var _signals_menus: Array[PopupMenu] = []
 ## The Scene dock's Attach/Extend/Detach Script while a profile hides scripts.
 var _script_actions: Node
+## EditorNode, whose script_add_function_request asks for a signal's method.
+var _editor_node: Node
+## Godot's own handlers of script_add_function_request, which we stand in
+## for: [{callable, flags}].
+var _add_function_handlers: Array[Dictionary] = []
+## Find in Files' results panel (FindInFilesContainer, FindInFilesPanel on 4.5).
+var _find_in_files: Node
+## EditorDebuggerNode, which says where the debugger stopped.
+var _debugger_node: Node
+## [res:// path, 1-based line] the debugger stopped at, or ["", 0].
+var _executing := ["", 0]
 
 
 func _enter_tree() -> void:
@@ -123,6 +134,7 @@ func _enter_tree() -> void:
 	view.attached_to_nvim.connect(_sync_theme.bind(true))
 	view.attached_to_nvim.connect(_sync_formatter.bind(true))
 	view.attached_to_nvim.connect(_sync_scenes.bind(true))
+	view.attached_to_nvim.connect(func() -> void: view.set_executing(_executing[0], _executing[1]))
 	es.settings_changed.connect(_sync_theme)
 	es.settings_changed.connect(_sync_formatter)
 	es.settings_changed.connect(_sync_session)
@@ -148,11 +160,16 @@ func _enter_tree() -> void:
 	_bp_timer.timeout.connect(_sync_connections)
 	# Saving a scene under a new path or reordering tabs raises nothing.
 	_bp_timer.timeout.connect(_sync_scenes)
+	# The language server connects its handler when it starts, after us.
+	_bp_timer.timeout.connect(_hook_add_function)
 	add_child(_bp_timer)
 	_bp_timer.start()
 
 	add_tool_menu_item(_PROFILES_MENU, _create_profiles)
 	_hook_signals_dock()
+	_hook_add_function()
+	_hook_find_in_files()
+	_hook_debugger_node()
 	_script_actions = _ScriptActions.new(self)
 	_script_actions.script_opened = func(script: Script) -> void:
 		_sync_scenes()
@@ -169,6 +186,9 @@ func _exit_tree() -> void:
 		_export_excluder = null
 	remove_tool_menu_item(_PROFILES_MENU)
 	_unhook_signals_dock()
+	_unhook_add_function()
+	_unhook_find_in_files()
+	_unhook_debugger_node()
 	if _script_actions:
 		_script_actions.queue_free()
 		_script_actions = null
@@ -479,6 +499,174 @@ func _open_method(path: String, method: String) -> void:
 	_sync_scenes()
 	view.open_file(path, 0, 0, method)
 	EditorInterface.set_main_screen_editor(_get_plugin_name())
+
+
+# --- Signal methods --------------------------------------------------------------
+
+const _ADD_FUNCTION := "script_add_function_request"
+## Who handles script_add_function_request in Godot 4.5 to 4.8: the script
+## editor (ScriptEditor, DocumentEditorContainer from 4.8) adds the method to
+## its own copy of the script and saves it; the language server sends it to
+## its client as a workspace edit.
+const _ADD_FUNCTION_HANDLERS := ["ScriptEditor", "DocumentEditorContainer", "GDScriptWorkspace"]
+
+
+## Connecting a signal in the Node dock asks for its method with
+## EditorNode's script_add_function_request. Godot's script editor would
+## write the method into its copy of the file and save it, under Neovim's
+## buffer; take the request ourselves and add it in Neovim instead.
+## Called again by the timer, for handlers connected after us.
+func _hook_add_function() -> void:
+	if not is_instance_valid(_editor_node):
+		_editor_node = null
+		for n in get_tree().root.get_children():
+			if n.has_signal(_ADD_FUNCTION):
+				_editor_node = n
+				break
+		if _editor_node == null:
+			return
+	for c in _editor_node.get_signal_connection_list(_ADD_FUNCTION):
+		var cb: Callable = c["callable"]
+		var obj := cb.get_object()
+		if obj and _ADD_FUNCTION_HANDLERS.has(obj.get_class()):
+			_editor_node.disconnect(_ADD_FUNCTION, cb)
+			_add_function_handlers.append({"callable": cb, "flags": c["flags"]})
+	if not _editor_node.is_connected(_ADD_FUNCTION, _on_add_function):
+		_editor_node.connect(_ADD_FUNCTION, _on_add_function)
+
+
+func _unhook_add_function() -> void:
+	if is_instance_valid(_editor_node):
+		if _editor_node.is_connected(_ADD_FUNCTION, _on_add_function):
+			_editor_node.disconnect(_ADD_FUNCTION, _on_add_function)
+		for h in _add_function_handlers:
+			var cb: Callable = h["callable"]
+			if cb.is_valid() and not _editor_node.is_connected(_ADD_FUNCTION, cb):
+				_editor_node.connect(_ADD_FUNCTION, cb, h["flags"])
+	_add_function_handlers.clear()
+	_editor_node = null
+
+
+func _on_add_function(obj: Object, function: String, args: PackedStringArray) -> void:
+	var script: Script = obj.get_script() if is_instance_valid(obj) else null
+	if script is GDScript and _handles(script) and view:
+		var hints: bool = EditorInterface.get_editor_settings().get_setting("text_editor/completion/add_type_hints")
+		_sync_scenes()
+		if view.add_function(script.resource_path, function, make_function(function, args, hints)):
+			EditorInterface.set_main_screen_editor(_get_plugin_name())
+			return
+	# Built-in scripts and other languages stay with Godot's script editor.
+	for h in _add_function_handlers:
+		var cb: Callable = h["callable"]
+		if cb.is_valid():
+			cb.call(obj, function, args)
+
+
+## The method Godot's script editor adds for a signal connection, as lines
+## indented with tabs (GDScriptLanguage::make_function). [param args] are
+## "name: Type" or "name:Type".
+static func make_function(function: String, args: PackedStringArray, type_hints: bool) -> PackedStringArray:
+	var params := PackedStringArray()
+	for a in args:
+		var name := a.get_slice(":", 0).strip_edges()
+		var type := a.substr(a.get_slice(":", 0).length() + 1).strip_edges()
+		params.append(name + (": " + type if type_hints and type != "" else ""))
+	var head := "func %s(%s)%s:" % [function, ", ".join(params), " -> void" if type_hints else ""]
+	return PackedStringArray([head, "\tpass # Replace with function body."])
+
+
+# --- Find in Files -----------------------------------------------------------------
+
+## Search > Find in Files results open in Godot's script editor directly,
+## without _edit, and Replace in Files writes the files on disk. Follow the
+## results into Neovim, and reload the buffers of replaced files.
+func _hook_find_in_files() -> void:
+	var base := EditorInterface.get_base_control()
+	for cls in ["FindInFilesContainer", "FindInFilesPanel"]:
+		var found := base.find_children("*", cls, true, false)
+		if not found.is_empty():
+			_find_in_files = found[0]
+			break
+	if _find_in_files == null:
+		return
+	_find_in_files.connect("result_selected", _on_find_result)
+	_find_in_files.connect("files_modified", _on_files_modified)
+
+
+func _unhook_find_in_files() -> void:
+	if is_instance_valid(_find_in_files):
+		if _find_in_files.is_connected("result_selected", _on_find_result):
+			_find_in_files.disconnect("result_selected", _on_find_result)
+		if _find_in_files.is_connected("files_modified", _on_files_modified):
+			_find_in_files.disconnect("files_modified", _on_files_modified)
+	_find_in_files = null
+
+
+## [param line] is 1-based, [param begin] and [param end] 0-based columns.
+func _on_find_result(path: String, line: int, begin: int, _end: int) -> void:
+	# Results in a scene are in its built-in scripts, which stay in Godot.
+	if _is_scene(path) or path.get_extension() in ["tscn", "scn"]:
+		return
+	if ResourceLoader.exists(path) and not _handles(load(path)):
+		return
+	# After Godot has switched to its Script screen.
+	_open_at.call_deferred(path, line, begin + 1)
+
+
+func _open_at(path: String, line: int, column: int) -> void:
+	_sync_scenes()
+	view.open_file(path, line, column)
+	EditorInterface.set_main_screen_editor(_get_plugin_name())
+
+
+## Godot 4.5 passes the changed files (declared as a String); 4.7 and 4.8
+## pass nothing, and every buffer is checked.
+func _on_files_modified(paths: Variant = null) -> void:
+	var list := PackedStringArray()
+	if paths is PackedStringArray or paths is Array:
+		list = PackedStringArray(paths)
+	elif paths is String and paths != "":
+		list = PackedStringArray([paths])
+	if view:
+		view.reload_files(list)
+
+
+# --- Current line ------------------------------------------------------------------
+
+## EditorDebuggerNode tells the script editor where the debugger stopped with
+## set_execution and clear_execution (the same in Godot 4.5 to 4.8).
+func _hook_debugger_node() -> void:
+	var found := EditorInterface.get_base_control().find_children("*", "EditorDebuggerNode", true, false)
+	if found.is_empty():
+		return
+	_debugger_node = found[0]
+	_debugger_node.connect("set_execution", _on_set_execution)
+	_debugger_node.connect("clear_execution", _on_clear_execution)
+
+
+func _unhook_debugger_node() -> void:
+	if is_instance_valid(_debugger_node):
+		if _debugger_node.is_connected("set_execution", _on_set_execution):
+			_debugger_node.disconnect("set_execution", _on_set_execution)
+		if _debugger_node.is_connected("clear_execution", _on_clear_execution):
+			_debugger_node.disconnect("clear_execution", _on_clear_execution)
+	_debugger_node = null
+
+
+## [param line] is 0-based.
+func _on_set_execution(script: Object, line: int) -> void:
+	if script is Script and _handles(script):
+		_executing = [script.resource_path, line + 1]
+	else:
+		_executing = ["", 0]
+	if view:
+		view.set_executing(_executing[0], _executing[1])
+
+
+func _on_clear_execution(_script: Object) -> void:
+	_executing = ["", 0]
+	if view:
+		view.set_executing("", 0)
 
 
 ## res:// path -> sorted 1-based lines, from Godot's script editor.

@@ -7,9 +7,13 @@ an embedded Neovim, drawn inside the editor with Neovim's UI protocol
 - dragging nodes or files from the editor's docks inserts the same text Godot
   does, and dragging an Inspector property inserts its node path;
 - the GDScript language server gives hover docs, definitions and completion;
-- debugger breakpoints show in the gutter, in sync with Godot's debugger;
+- debugger breakpoints show in the gutter, in sync with Godot's debugger,
+  and an arrow marks the line the debugger stopped at;
 - signs mark methods that signals connect to and methods that override a base
-  class, and the Signals dock's Go to Method opens the method in Neovim;
+  class, the Signals dock's Go to Method opens the method in Neovim, and
+  connecting a signal adds its method there;
+- Find in Files results open in Neovim, and Replace in Files reloads its
+  buffers;
 - Neovim takes its colors from the script editor's theme;
 - Godot's run, pause and stop shortcuts keep working while you type.
 
@@ -261,6 +265,15 @@ Godot's Output panel. `print()` output goes to the Output panel.
 - Signs move with your edits. On `:w`, Godot's breakpoints move to match.
 - Double-clicking a breakpoint, an error or a stack frame in the debugger
   opens the file in Neovim at that line.
+- While the debugger is stopped, `▶` marks the line it stopped at, as in
+  Godot's script editor, and Neovim opens the file there. Picking another
+  stack frame moves the arrow; continuing or stopping the project clears it.
+  Its highlight group is `GodotExecutingLine` (the editor's executing line
+  color, or `DiagnosticWarn` with your own colorscheme), and
+  `vim.g.godot_nvim_executing_sign` changes the glyph. On a line with a
+  breakpoint, the arrow takes the breakpoint's place in the sign column.
+
+  ![Stopped at a breakpoint in add_points: an arrow on the line in Neovim, the stack frame in the debugger](docs/screenshots/debugger-current-line.png)
 
 ## Signal connections and overrides
 
@@ -292,6 +305,29 @@ opens with a warning.
 
 ![Go to Method on the Start button's pressed connection jumps to _on_start_button_pressed in Neovim](docs/screenshots/signals-go-to-method.gif)
 
+Connecting a signal in the Node dock (**Connect** in the Connect a Signal
+dialog) adds its method in Neovim, as Godot's script editor does: the file
+opens at the end, `func _on_start_button_pressed() -> void:` and a `pass`
+line are added after two blank lines, and the cursor lands in its body. If
+the script already has the method, the cursor goes there instead. Type hints
+follow Editor Settings → `text_editor/completion/add_type_hints`, and the
+indentation follows the buffer's `expandtab` and `shiftwidth`. The buffer is
+left unsaved, like any edit; saving the scene or running the project writes
+it. Built-in scripts, and scripts in other languages, are still handled by
+Godot's script editor.
+
+![Connecting the Start button's pressed signal adds _on_start_button_pressed to hud.gd in Neovim](docs/screenshots/signal-method.png)
+
+## Find and Replace in Files
+
+Godot's Find in Files (`Ctrl+Shift+F`, Cmd+Shift+F on macOS) works with
+Neovim: clicking a result opens the file in Neovim at the match. Results in a
+scene's built-in scripts still open in Godot's script editor.
+
+Replace in Files changes the files on disk. Neovim then reloads the buffers
+of those files that have no unsaved changes. Buffers with unsaved changes
+keep them, with a warning; `:e!` loads the replaced file instead.
+
 ## Colors
 
 Neovim uses the script editor's colors: the plugin builds a `godot`
@@ -301,6 +337,15 @@ popup menu and status line). It replaces the colorscheme from your config, and
 follows the editor when you change its colors or pick another text editor
 theme. Translucent Godot colors are blended over the background, since Neovim
 colors can't be translucent.
+
+Language server errors and warnings are underlined as in Godot's script
+editor. On Godot 4.8 the colors are Editor Settings →
+`text_editor/theme/highlighting/error_underline_color` and
+`warning_underline_color`. Older versions don't have these settings, so
+errors use the brace mismatch color and warnings use the warning comment
+marker color.
+
+![An error and a warning from the language server, underlined in Godot 4.8's colors](docs/screenshots/diagnostics.png)
 
 To keep your own colorscheme, clear Editor Settings →
 `godot_nvim/use_editor_colors` (it takes effect when Neovim restarts, for
@@ -519,7 +564,7 @@ Neovim commands: `:GodotRun`, `:GodotRunCurrent`, `:GodotRunScene`,
 | `editor_profiles.gd` | Makes the `-neovim` editor feature profiles |
 | `script_actions.gd` | Attach / Extend / Detach Script in the Scene dock while a profile hides scripts |
 | `export_excluder.gd` | EditorExportPlugin: keeps the addon out of exported games |
-| `plugin.gd` | EditorPlugin: the main-screen tab, opening files, editor settings, breakpoint/connection/override/color sync, run actions |
+| `plugin.gd` | EditorPlugin: the main-screen tab, opening files, editor settings, breakpoint/connection/override/color sync, the debugger's current line, signal methods, Find in Files, run actions |
 
 ## Tests
 
