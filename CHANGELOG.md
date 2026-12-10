@@ -13,7 +13,7 @@ The release workflow turns a version's section into its GitHub release notes.
 **Godot 4.8 support.** Godot 4.8 puts each main screen in a dock of its own,
 which stopped Neovim as the editor started and opened scripts in Godot's own
 script editor; the Neovim screen now works on 4.8 as before (tested on
-4.8-rc2; Godot 4.5 or newer, unchanged).
+4.8-stable; Godot 4.5 or newer, unchanged).
 
 ### Fixed
 
@@ -23,8 +23,22 @@ script editor; the Neovim screen now works on 4.8 as before (tested on
   its messages while the editor lays out, and turning the plugin off no
   longer leaks its dock.
 
-  ![Neovim screen in Godot 4.8-rc2](docs/screenshots/godot-4.8.png)
-- Tests now run on Godot 4.8 (beta) in CI as well as 4.7.1.
+  ![Neovim screen in Godot 4.8-stable](docs/screenshots/godot-4.8.png)
+- Tests now run on Godot 4.8 in CI as well as 4.7.1.
+
+## [0.6.1] - 2026-12-08
+
+**Saving a script no longer fails on Godot 4.5 and 4.6.** Every `:w` on a
+`.gd` file raised an error there, which also kept moved breakpoints and
+override marks from following the edit. Godot 4.5 or newer and Neovim 0.10 or newer, unchanged.
+
+### Fixed
+
+- Saving a script with `:w` no longer fails on Godot 4.5 and 4.6 with
+  "Nonexistent function 'reload_open_files'". The error also skipped the
+  rest of the save handling, so breakpoints moved by the edit and override
+  marks didn't follow it. `ScriptEditor.reload_open_files()` only exists
+  from Godot 4.7, so the plugin now calls it only there.
 
 ## [0.6.0] - 2026-11-17
 
@@ -264,6 +278,7 @@ signal and override signs, the editor's colors and the run shortcuts.
 - Asset Library packaging, and a release workflow that publishes the addon
   zip when a version tag is pushed.
 
+[0.6.1]: https://github.com/gdey/godotnvim/releases/tag/v0.6.1
 [0.6.0]: https://github.com/gdey/godotnvim/releases/tag/v0.6.0
 [0.5.0]: https://github.com/gdey/godotnvim/releases/tag/v0.5.0
 [0.4.0]: https://github.com/gdey/godotnvim/releases/tag/v0.4.0
