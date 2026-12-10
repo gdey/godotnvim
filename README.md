@@ -26,7 +26,7 @@ Website: [gdey.github.io/godotnvim](https://gdey.github.io/godotnvim/)
 ## Requirements
 
 - **Godot 4.5 or newer.** The tests pass on 4.5.1, 4.6.1, 4.7.1, 4.7.2 and
-  4.8-stable (4.8 needs a release newer than 0.6.1). On 4.4
+  4.8-stable (4.8 needs 0.7.0 or newer). On 4.4
   the editor can be killed by `SIGPIPE` when Neovim stops, and 4.3 lacks
   APIs the plugin uses.
 - **Neovim 0.10 or newer**, installed separately. 0.11+ is recommended for its
@@ -612,7 +612,7 @@ Fixed sections, with a screenshot for each major feature. Commit, then push a
 matching tag:
 
 ```sh
-git tag v0.6.1 && git push origin v0.6.1
+git tag v0.7.0 && git push origin v0.7.0
 ```
 
 The Release workflow checks the tag against `plugin.cfg`, runs the addon's and

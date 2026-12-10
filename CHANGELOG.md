@@ -8,12 +8,13 @@ Each version starts with a summary of at most three sentences, then has
 Added, Removed and Fixed sections, with a screenshot for each major feature.
 The release workflow turns a version's section into its GitHub release notes.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-10
 
 **Godot 4.8 support, and more of the script editor.** The Neovim screen now
 works on Godot 4.8 (tested on 4.8-stable). An arrow marks the line the
 debugger stopped at, connecting a signal adds its method in Neovim, and Find
-in Files results open in Neovim. Godot 4.5 or newer, unchanged.
+in Files results open in Neovim. Godot 4.5 or newer and Neovim 0.10 or newer,
+unchanged.
 
 ### Added
 
@@ -35,6 +36,8 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
   warning comment marker color.
 
   ![An error and a warning underlined in Godot 4.8's colors](docs/screenshots/diagnostics.png)
+- The [Godot API wish list](https://gdey.github.io/godotnvim/wishlist/) is checked against
+  Godot 4.8-stable, and each item links to its upstream issue or proposal.
 
 ### Fixed
 
@@ -42,7 +45,6 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
   open in Neovim at the match. Replace in Files now reloads the Neovim
   buffers of the files it changed. Buffers with unsaved changes keep them,
   with a warning.
-
 - **Godot 4.8:** the Neovim screen stayed empty, because moving it into its
   dock stopped Neovim, and opening a script showed Godot's Script screen
   instead of Neovim. Neovim also no longer starts in a window too small for
