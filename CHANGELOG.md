@@ -54,7 +54,8 @@ unchanged.
   longer leaks its dock.
 
   ![Neovim screen in Godot 4.8-stable](docs/screenshots/godot-4.8.png)
-- Tests now run on Godot 4.8 in CI as well as 4.7.1.
+- Tests now run on Godot 4.8 in CI as well as 4.7.1, and weekly on Godot's
+  master branch, built from source, on the `godot-master` branch.
 
 ## [0.6.1] - 2026-12-08
 
