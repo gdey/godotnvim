@@ -1,13 +1,14 @@
 # Runs the tests on pull requests, on the oldest Neovim the plugin supports
-# and on the one the release is tested with. On the godot-4.8 branch it also
-# runs on Godot 4.8 (see .github/workflows/sync-godot-4.8.yml on main), on
-# pushes there too.
+# and on the one the release is tested with. On the godot-master branch it
+# also builds Godot's master branch from source and runs the tests on it, on
+# pushes there too (see .github/workflows/sync-godot-master.yml on main, which
+# keeps this branch merged with main and starts this workflow weekly).
 name: Tests
 
 on:
   pull_request:
   push:
-    branches: [godot-4.8]
+    branches: [godot-master]
   workflow_dispatch:
 
 jobs:
@@ -57,3 +58,98 @@ jobs:
       - name: Test colorscheme tool
         working-directory: colorscheme
         run: NVIM=$(command -v nvim) go test ./...
+
+  # Godot has no builds of its master branch we can download, so build the
+  # editor from source. The binary is cached per Godot commit, and SCons'
+  # cache keeps rebuilds after an upstream change incremental.
+  build-godot-master:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      short: ${{ steps.sha.outputs.short }}
+    steps:
+      - name: Find Godot master
+        id: sha
+        run: |
+          sha=$(git ls-remote https://github.com/godotengine/godot refs/heads/master | cut -f1)
+          echo "Godot master is $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=${sha:0:10}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Godot binary
+        id: bin
+        uses: actions/cache@v6
+        with:
+          path: godot-bin
+          key: godot-master-bin-${{ steps.sha.outputs.sha }}
+
+      - uses: actions/checkout@v7
+        if: steps.bin.outputs.cache-hit != 'true'
+        with:
+          repository: godotengine/godot
+          ref: ${{ steps.sha.outputs.sha }}
+          path: godot-src
+
+      - name: Restore the SCons cache
+        if: steps.bin.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: scons-cache
+          key: godot-master-scons-${{ steps.sha.outputs.sha }}
+          restore-keys: godot-master-scons-
+
+      - name: Build the Godot editor
+        if: steps.bin.outputs.cache-hit != 'true'
+        working-directory: godot-src
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libwayland-bin
+          pip install scons
+          # raycast (Embree) only serves occlusion culling and lightmap
+          # baking, which the tests don't touch, and its link fails with
+          # this configuration (undefined embree::BVHN<4> symbols).
+          scons platform=linuxbsd target=editor accesskit=no module_mono_enabled=no \
+            module_raycast_enabled=no debug_symbols=no cache_path=../scons-cache cache_limit=4 -j"$(nproc)"
+          mkdir ../godot-bin
+          cp bin/godot.linuxbsd.editor.x86_64 ../godot-bin/godot
+
+      - name: Save the SCons cache
+        if: always() && steps.bin.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: scons-cache
+          key: godot-master-scons-${{ steps.sha.outputs.sha }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: godot-master
+          path: godot-bin/godot
+          retention-days: 3
+
+  test-godot-master:
+    needs: build-godot-master
+    runs-on: ubuntu-latest
+    name: test (Godot master ${{ needs.build-godot-master.outputs.short }}, Neovim 0.11.4)
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: godot-master
+          path: godot-bin
+
+      - name: Install Neovim and Godot
+        run: |
+          curl -sSfLo nvim.tar.gz "https://github.com/neovim/neovim/releases/download/v0.11.4/nvim-linux-x86_64.tar.gz"
+          mkdir nvim && tar xzf nvim.tar.gz -C nvim --strip-components=1
+          echo "$PWD/nvim/bin" >> "$GITHUB_PATH"
+          chmod +x godot-bin/godot
+          echo "GODOT=$PWD/godot-bin/godot" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        run: |
+          nvim --version | head -1
+          "$GODOT" --version
+          "$GODOT" --headless --path . --editor --quit
+          NVIM=$(command -v nvim) "$GODOT" --headless --path . -s tests/run_tests.gd
