@@ -576,6 +576,12 @@ Add `--editor` to also test running an `EditorScript`, which only the editor
 can do. The first run in a fresh checkout needs `godot --headless --path . --editor --quit`
 first, so Godot registers the addon's `class_name`s.
 
+The `godot-master` branch tracks Godot's master branch, the next Godot
+version. Its CI builds Godot master from source and runs the tests on it,
+and a workflow on `main` merges `main` into it on every push and reruns its
+tests every Monday. Work that needs an API only Godot master has targets
+`godot-master`, so `main` and its releases stay on stable Godot.
+
 ## Website
 
 [gdey.github.io/godotnvim](https://gdey.github.io/godotnvim/) is a
