@@ -10,12 +10,15 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
-**Godot 4.8 support, and more of the script editor.** The Neovim screen now
-works on Godot 4.8 (tested on 4.8-stable). An arrow marks the line the
-debugger stopped at, connecting a signal adds its method in Neovim, and Find
-in Files results open in Neovim. Godot 4.5 or newer, unchanged.
+## [0.6.2] - 2026-12-20
 
-### Added
+**Godot 4.8 and Neovim 0.13 support, and more of the script editor.** The
+Neovim screen now works on Godot 4.8 (tested on 4.8-stable), and the plugin
+starts again on Neovim 0.13+. An arrow marks the line the debugger stopped
+at, connecting a signal adds its method in Neovim, and Find in Files results
+open in Neovim. Godot 4.5 or newer and Neovim 0.10 or newer, unchanged.
+
+### Fixed
 
 - While the debugger is stopped, `▶` marks the line it stopped at, as in
   Godot's script editor. It follows the stack frame you pick, and goes away
@@ -35,9 +38,6 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
   warning comment marker color.
 
   ![An error and a warning underlined in Godot 4.8's colors](docs/screenshots/diagnostics.png)
-
-### Fixed
-
 - Find in Files results opened in Godot's hidden script editor; they now
   open in Neovim at the match. Replace in Files now reloads the Neovim
   buffers of the files it changed. Buffers with unsaved changes keep them,
