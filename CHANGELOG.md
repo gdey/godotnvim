@@ -51,6 +51,12 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
 
   ![Neovim screen in Godot 4.8-stable](docs/screenshots/godot-4.8.png)
 - Tests now run on Godot 4.8 in CI as well as 4.7.1.
+- **Neovim 0.13+:** the plugin failed to start with `Invalid 'event':
+  'BufModifiedSet'`, because Neovim removed that event. It now uses
+  `OptionSet` on `'modified'` where `BufModifiedSet` is gone, and keeps
+  `BufModifiedSet` on older Neovim ([#63](https://github.com/gdey/godotnvim/issues/63)).
+- Tests now also run on Neovim nightly in CI, as an early warning that
+  doesn't block a PR.
 
 ## [0.6.1] - 2026-12-08
 
