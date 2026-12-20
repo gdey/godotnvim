@@ -36,14 +36,25 @@ local function modified_files()
   return out
 end
 
-vim.api.nvim_create_autocmd({ "BufModifiedSet", "BufWritePost", "BufDelete" }, {
+local function notify_modified()
+  vim.schedule(function()
+    vim.rpcnotify(chan, "godot_nvim_modified", modified_files())
+  end)
+end
+
+vim.api.nvim_create_autocmd({ "BufWritePost", "BufDelete" }, {
   group = group,
-  callback = function()
-    vim.schedule(function()
-      vim.rpcnotify(chan, "godot_nvim_modified", modified_files())
-    end)
-  end,
+  callback = notify_modified,
 })
+
+-- Neovim 0.13 removed BufModifiedSet in favour of OptionSet on 'modified'.
+-- Older versions don't fire OptionSet when an edit sets 'modified', so keep
+-- BufModifiedSet wherever it still exists.
+if vim.fn.exists("##BufModifiedSet") == 1 then
+  vim.api.nvim_create_autocmd("BufModifiedSet", { group = group, callback = notify_modified })
+else
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "modified", callback = notify_modified })
+end
 
 -- With --embed, Neovim sources the user's config only once the UI attaches,
 -- which is after this script runs. Configs that reset 'runtimepath' (lazy.nvim

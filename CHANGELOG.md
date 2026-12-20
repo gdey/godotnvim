@@ -10,12 +10,15 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
-**Godot 4.8 support, and more of the script editor.** The Neovim screen now
-works on Godot 4.8 (tested on 4.8-stable). An arrow marks the line the
-debugger stopped at, connecting a signal adds its method in Neovim, and Find
-in Files results open in Neovim. Godot 4.5 or newer, unchanged.
+## [0.6.2] - 2026-12-20
 
-### Added
+**Godot 4.8 and Neovim 0.13 support, and more of the script editor.** The
+Neovim screen now works on Godot 4.8 (tested on 4.8-stable), and the plugin
+starts again on Neovim 0.13+. An arrow marks the line the debugger stopped
+at, connecting a signal adds its method in Neovim, and Find in Files results
+open in Neovim. Godot 4.5 or newer and Neovim 0.10 or newer, unchanged.
+
+### Fixed
 
 - While the debugger is stopped, `▶` marks the line it stopped at, as in
   Godot's script editor. It follows the stack frame you pick, and goes away
@@ -35,9 +38,6 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
   warning comment marker color.
 
   ![An error and a warning underlined in Godot 4.8's colors](docs/screenshots/diagnostics.png)
-
-### Fixed
-
 - Find in Files results opened in Godot's hidden script editor; they now
   open in Neovim at the match. Replace in Files now reloads the Neovim
   buffers of the files it changed. Buffers with unsaved changes keep them,
@@ -51,6 +51,12 @@ in Files results open in Neovim. Godot 4.5 or newer, unchanged.
 
   ![Neovim screen in Godot 4.8-stable](docs/screenshots/godot-4.8.png)
 - Tests now run on Godot 4.8 in CI as well as 4.7.1.
+- **Neovim 0.13+:** the plugin failed to start with `Invalid 'event':
+  'BufModifiedSet'`, because Neovim removed that event. It now uses
+  `OptionSet` on `'modified'` where `BufModifiedSet` is gone, and keeps
+  `BufModifiedSet` on older Neovim ([#63](https://github.com/gdey/godotnvim/issues/63)).
+- Tests now also run on Neovim nightly in CI, as an early warning that
+  doesn't block a PR.
 
 ## [0.6.1] - 2026-12-08
 
