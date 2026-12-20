@@ -7,7 +7,9 @@
 # On every push to main this merges main into godot-master and runs the tests
 # there. If the merge conflicts, it opens a PR from sync/main-to-godot-master
 # (main's tip) into godot-master; resolve the conflicts on that PR's branch
-# and merge it. While that PR is open, later runs leave it alone.
+# and merge it. While that PR is open, later runs leave it alone. If main
+# merges cleanly but changes a file in .github/workflows/, which the workflow's
+# token may not push, it opens a PR from main into godot-master instead.
 #
 # Every Monday it also runs the tests on godot-master, so a change in Godot
 # master that breaks the plugin shows up even when main is quiet.
@@ -65,8 +67,21 @@ jobs:
             exit 0
           fi
           if git merge --no-edit -m "Merge main into $TARGET" origin/main; then
-            git push origin "HEAD:$TARGET"
-            gh workflow run tests.yml --ref "$TARGET"
+            if git push origin "HEAD:$TARGET"; then
+              gh workflow run tests.yml --ref "$TARGET"
+              exit 0
+            fi
+            # The workflow token can't push changes to .github/workflows/, so
+            # when main changed a workflow, ask for the merge in a PR instead.
+            open=$(gh pr list --head main --base "$TARGET" --state open --json url --jq '.[0].url')
+            if [ -z "$open" ]; then
+              open=$(gh pr create --head main --base "$TARGET" \
+                --title "Merge main into $TARGET" \
+                --body "main merges cleanly into \`$TARGET\`, but it changes a workflow file, which this workflow's token can't push. Merge this PR with a merge commit.
+
+          Opened by the Sync godot-master workflow.")
+            fi
+            echo "::warning::main changes a workflow file; merge $open."
             exit 0
           fi
           git merge --abort
