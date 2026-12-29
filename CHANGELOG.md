@@ -10,6 +10,15 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Godot 4.9 can put main screens, Neovim included, in the bottom panel.
+  Opening a script, a debugger stop, a Find in Files result or a new
+  signal method now brings up the Neovim tab there, instead of failing with
+  "The editor name 'Neovim' was not found", and the panel opens tall enough
+  to use. Tested on 4.9-dev1, with the Neovim screen and with Godot's Script
+  screen in the bottom panel.
+
 ## [0.6.2] - 2026-12-20
 
 **Godot 4.8 and Neovim 0.13 support, and more of the script editor.** The
