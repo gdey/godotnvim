@@ -26,7 +26,7 @@ Website: [gdey.github.io/godotnvim](https://gdey.github.io/godotnvim/)
 ## Requirements
 
 - **Godot 4.5 or newer.** The tests pass on 4.5.1, 4.6.1, 4.7.1, 4.7.2 and
-  4.8-stable (4.8 needs 0.6.2 or newer). On 4.4
+  4.8-stable (4.8 needs 0.6.2 or newer), and on 4.9-dev1. On 4.4
   the editor can be killed by `SIGPIPE` when Neovim stops, and 4.3 lacks
   APIs the plugin uses.
 - **Neovim 0.10 or newer**, installed separately. 0.11+ is recommended for its
@@ -211,6 +211,16 @@ give Attach Script under Editor Settings → Shortcuts → Scene Tree Dock works
 too.
 
 ![Attach, Extend and Detach Script in the Scene dock with Default-neovim](docs/screenshots/scene-dock-scripts.png)
+
+## Neovim in the bottom panel
+
+Godot 4.9 can put main screens in the bottom panel, Neovim's included. The
+plugin follows it there: opening a script, a debugger stop, a Find in Files
+result or a new signal method switches the bottom panel to the Neovim tab.
+With Neovim at the bottom, Godot's Script screen (if not hidden) shows the
+same file above it.
+
+![Godot 4.9 with the Neovim screen in the bottom panel, stopped at a breakpoint](docs/screenshots/bottom-panel.png)
 
 ## Running the project
 

@@ -84,6 +84,9 @@ func _enter_tree() -> void:
 	var es := EditorInterface.get_editor_settings()
 	view = NvimView.new()
 	view.name = "NeovimView"
+	# Godot 4.9 can put the view in the bottom panel, which sizes itself
+	# from its contents; without a minimum it opens with no height.
+	view.custom_minimum_size.y = 240 * EditorInterface.get_editor_scale()
 	view.nvim_path = es.get_setting(SETTING_PATH)
 	view.nvim_args = PackedStringArray(String(es.get_setting(SETTING_ARGS)).split(" ", false))
 	view.working_dir = ProjectSettings.globalize_path("res://")
@@ -174,7 +177,7 @@ func _enter_tree() -> void:
 	_script_actions.script_opened = func(script: Script) -> void:
 		_sync_scenes()
 		view.open_file(script.resource_path)
-		EditorInterface.set_main_screen_editor(_get_plugin_name())
+		_show_view()
 	add_child(_script_actions)
 
 	view.start()
@@ -266,8 +269,32 @@ func _make_visible(visible: bool) -> void:
 
 func _bring_to_front() -> void:
 	if view:
-		EditorInterface.set_main_screen_editor(_get_plugin_name())
+		_show_view()
 		view.grab_focus()
+
+
+## Brings the Neovim view to the front. From Godot 4.8 it lives in a dock,
+## which Godot 4.9 lets the user move to the bottom panel; there it isn't a
+## main screen, so ask the dock to show itself wherever it is.
+func _show_view() -> void:
+	var dock := _main_dock()
+	if dock and not _in_main_screen(dock):
+		dock.call("make_visible")
+	else:
+		EditorInterface.set_main_screen_editor(_get_plugin_name())
+
+
+## Whether the dock sits among the main screens (2D, 3D, Script, ...).
+## Godot 4.9 keeps them in an EditorMainScreen node; 4.8 in the container
+## get_editor_main_screen() returns.
+static func _in_main_screen(dock: Node) -> bool:
+	var main := EditorInterface.get_editor_main_screen()
+	var n := dock.get_parent()
+	while n:
+		if n == main or n.get_class() == "EditorMainScreen":
+			return true
+		n = n.get_parent()
+	return false
 
 
 ## The EditorDock Godot 4.8 made for our main screen (see
@@ -424,7 +451,7 @@ func _on_debugger_goto_line(script: Script, line: int) -> void:
 		return
 	_sync_scenes()
 	view.open_file(script.resource_path, line + 1)
-	EditorInterface.set_main_screen_editor(_get_plugin_name())
+	_show_view()
 
 
 # --- Signals dock ----------------------------------------------------------------
@@ -498,7 +525,7 @@ func _go_to_connected_method(item: TreeItem) -> void:
 func _open_method(path: String, method: String) -> void:
 	_sync_scenes()
 	view.open_file(path, 0, 0, method)
-	EditorInterface.set_main_screen_editor(_get_plugin_name())
+	_show_view()
 
 
 # --- Signal methods --------------------------------------------------------------
@@ -553,7 +580,7 @@ func _on_add_function(obj: Object, function: String, args: PackedStringArray) ->
 		var hints: bool = EditorInterface.get_editor_settings().get_setting("text_editor/completion/add_type_hints")
 		_sync_scenes()
 		if view.add_function(script.resource_path, function, make_function(function, args, hints)):
-			EditorInterface.set_main_screen_editor(_get_plugin_name())
+			_show_view()
 			return
 	# Built-in scripts and other languages stay with Godot's script editor.
 	for h in _add_function_handlers:
@@ -616,7 +643,7 @@ func _on_find_result(path: String, line: int, begin: int, _end: int) -> void:
 func _open_at(path: String, line: int, column: int) -> void:
 	_sync_scenes()
 	view.open_file(path, line, column)
-	EditorInterface.set_main_screen_editor(_get_plugin_name())
+	_show_view()
 
 
 ## Godot 4.5 passes the changed files (declared as a String); 4.7 and 4.8
@@ -1117,7 +1144,7 @@ func _set_breakpoint(path: String, line: int, enabled: bool) -> void:
 		push_warning("godot_nvim: could not set breakpoint at %s:%d" % [path, line])
 	_driving_script_editor = false
 	if neovim_in_front:
-		EditorInterface.set_main_screen_editor(_get_plugin_name())
+		_show_view()
 	_sync_breakpoints()
 
 
