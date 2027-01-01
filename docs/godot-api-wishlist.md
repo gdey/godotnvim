@@ -9,7 +9,8 @@ workarounds, why it is there, and the API that would let us remove it.
 Each item names its **Upstream** issue: the godot-proposals issue or Godot bug
 that asks for the same thing, or **None yet** when nobody has asked. "Related"
 links touch the same code or need, but don't ask for the same API. Links and
-statuses were last checked on 2026-12-10, against Godot 4.8-stable. See
+statuses were last checked on 2027-01-01, against Godot 4.8-stable and
+4.9-dev1. See
 [Getting movement upstream](#getting-movement-upstream) for how Godot takes
 proposals, and [Keeping this page current](#keeping-this-page-current) for when
 to re-check.
@@ -28,6 +29,24 @@ easier, rather than about a plugin gaining rights it didn't have.
 
 Godot source references are to `4.8-stable`. The internals we rely on are the
 same from 4.5 to 4.8 unless a section says otherwise.
+
+## What changed in January 2027
+
+- **An open PR would give us item 10's file-open hook.**
+  [godot#126529](https://github.com/godotengine/godot/pull/126529) "Add
+  EditorFileOpenerPlugin to let plugins handle an open file request" (van800,
+  opened 2026-12-15, milestone 4.x, no reviews yet) lets a plugin open files
+  from the FileSystem dock and Output panel links before Godot does. It has a
+  `context` argument, so the same API could later cover the script editor's
+  other entry points (items 1, 2 and 17). This is the best chance for
+  movement right now; see step 1 of [A plan](#a-plan).
+- **Godot 4.9-dev1 solved none of the items.** Its editor API additions are
+  `EditorInterface.get_class_icon()` and `get_object_icon()`. The 4.8 dock
+  leak (item 15) is still unfixed there.
+- **Corrected:** item 6's [godot#97257](https://github.com/godotengine/godot/pull/97257)
+  was merged for 4.4; [proposals#3105](https://github.com/godotengine/godot-proposals/issues/3105)
+  was reopened after it.
+- No new workarounds in the addon since items 16 to 18.
 
 ## What changed since October 2026
 
@@ -62,7 +81,7 @@ same from 4.5 to 4.8 unless a section says otherwise.
 
 | # | Workaround | Fragile because | Proposed API | Upstream |
 | --- | --- | --- | --- | --- |
-| 1 | Hide the Script screen with a feature profile, and follow Godot's script editor wherever it opens a script | Every new "open in script editor" path needs its own hook | `EditorPlugin._edit_script(script, line, column, method)` | Related only: [proposals#5759](https://github.com/godotengine/godot-proposals/issues/5759), [proposals#14924](https://github.com/godotengine/godot-proposals/issues/14924). **None yet** for a plugin hook |
+| 1 | Hide the Script screen with a feature profile, and follow Godot's script editor wherever it opens a script | Every new "open in script editor" path needs its own hook | `EditorPlugin._edit_script(script, line, column, method)` | Related only: [proposals#5759](https://github.com/godotengine/godot-proposals/issues/5759), [proposals#14924](https://github.com/godotengine/godot-proposals/issues/14924). A first step: [godot#126529](https://github.com/godotengine/godot/pull/126529) (file opens only). **None yet** for the script editor |
 | 2 | Hook the Signals dock's tree and menus for Go to Method | Finds `ConnectionsDock` by class name, hard-codes a menu id | Covered by 1, or a `method_requested` signal | **None yet** |
 | 3 | Set breakpoints by opening the script in the hidden script editor | Steals the main screen, needs a `CodeEdit` | `ScriptEditor.set_breakpoint()` and `breakpoint_toggled` | Close: [proposals#6073](https://github.com/godotengine/godot-proposals/issues/6073) (global breakpoints). **None yet** for a plugin API |
 | 4 | Poll the breakpoint list every 0.5 s | Gutter clicks raise no signal | `breakpoint_toggled` (as in 3) | **None yet** |
@@ -71,7 +90,7 @@ same from 4.5 to 4.8 unless a section says otherwise.
 | 7 | Re-implement File → Run for `EditorScript` | Copies `EditorNode::run_editor_script` | `EditorScript.run()` | **None open.** [godot#93274](https://github.com/godotengine/godot/pull/93274) closed unmerged |
 | 8 | Switch to an unsaved scene through the scene tab bar; poll for save-as and reordering | Finds `EditorSceneTabs` by class name | `EditorInterface.set_edited_scene()`, `scenes_changed` | Partial: [proposals#9619](https://github.com/godotengine/godot-proposals/issues/9619) (signal only) |
 | 9 | Push saved text into loaded resources and re-grab focus | Script reload steals focus | `EditorInterface.reload_resource_from_disk()` | Reload: solved in 4.7 ([proposals#13741](https://github.com/godotengine/godot-proposals/issues/13741)). Focus: **None yet** |
-| 10 | `_handles` checks the unexposed `TextFile` class; Godot's editors still load text files and shaders | Internal class name | Expose `TextFile`; a file-open hook | [proposals#14924](https://github.com/godotengine/godot-proposals/issues/14924) (file-open, via external editors). **None yet** for exposing `TextFile` |
+| 10 | `_handles` checks the unexposed `TextFile` class; Godot's editors still load text files and shaders | Internal class name | Expose `TextFile`; a file-open hook | Open PR [godot#126529](https://github.com/godotengine/godot/pull/126529) (file-open hook, FileSystem dock and Output panel). **None yet** for exposing `TextFile` |
 | 11 | Re-implement the script editor's drop text | Behaviour drifts with Godot | `ScriptEditor.get_drop_text()` | **None yet** |
 | 12 | Re-implement the override and connection gutter lookups, and poll connections | Behaviour drifts with Godot | `ScriptEditor.get_method_markers()` and a change signal | **None yet** |
 | 13 | Put Attach, Extend and Detach Script back in the Scene dock; poll the editor profile | Finds `SceneTreeDock`'s buttons by icon | Keep script attaching when only the Script screen is hidden; a `feature_profile_changed` signal | [godot#59758](https://github.com/godotengine/godot/issues/59758) |
@@ -391,8 +410,9 @@ func is_playing_scene_paused() -> bool
 
 **Related upstream.**
 [godot-proposals#3105](https://github.com/godotengine/godot-proposals/issues/3105)
-(pause and frame stepping shortcut; open, 40 👍, PR
-[godot#97257](https://github.com/godotengine/godot/pull/97257) open),
+(pause and frame stepping shortcut; open, 40 👍; reopened after
+[godot#97257](https://github.com/godotengine/godot/pull/97257) was merged
+for 4.4),
 [godot-proposals#11875](https://github.com/godotengine/godot-proposals/issues/11875)
 (pause shortcut from the running game; PR
 [godot#103411](https://github.com/godotengine/godot/pull/103411) open),
@@ -580,9 +600,24 @@ func _open_file(path: String) -> bool
   string, so a file name can't become a command. Godot could show which
   plugin handled a file, as with 1.
 
-**Upstream:** For the file-open hook,
+**Upstream:** For the file-open hook, the open PR
+[godot#126529](https://github.com/godotengine/godot/pull/126529) (van800,
+2026-12-15, milestone 4.x, no reviews yet) adds almost exactly the proposed
+API, as a separate class:
+
+```gdscript
+# EditorFileOpenerPlugin, registered with EditorPlugin.add_file_opener_plugin()
+func _handles(path: String, context: OpenContext) -> bool
+func _open_file(path: String, line: int, column: int, context: OpenContext) -> bool
+# OPEN_CONTEXT_FILESYSTEM, OPEN_CONTEXT_LOG (Output panel links)
+```
+
+It only covers the FileSystem dock and the Output panel, so the script
+editor still opens scripts from everywhere else (item 1). The `context` enum
+is where more entry points could go: the debugger, the Signals dock, Find in
+Files and `ScriptEditor.edit()`. It implements
 [godot-proposals#14924](https://github.com/godotengine/godot-proposals/issues/14924)
-(one external editor setting for all file types; open, 12 👍) absorbed
+(one external editor setting for all file types; open, 12 👍), which absorbed
 [godot-proposals#13867](https://github.com/godotengine/godot-proposals/issues/13867)
 "Add an API for overriding Open file from the FileSystem dock behavior"
 (closed May 2026). It is about external programs, so a plugin hook would need
@@ -791,7 +826,8 @@ from 4.8, so we'd either keep both paths or raise the minimum Godot version to
 **Upstream:** [godot#126050](https://github.com/godotengine/godot/issues/126050)
 "Legacy main-screen editor plugin leaks an EditorDock on shutdown" (open,
 filed 2026-12-03 by someone else, milestone 4.9). KoBeWi agreed the wrapper
-should free the dock; the reporter has a local patch. None yet for the view
+should free the dock; the reporter has a local patch. No fix PR yet, and
+still not fixed in 4.9-dev1. None yet for the view
 leaving the tree during the move, which is probably by design.
 
 **Possible cleanup on 4.8.** Use a native main-screen `EditorDock` when
@@ -969,23 +1005,30 @@ most simple ones are just implemented without that.
 
 ### A plan
 
-1. **Pick two.** Items 1 (claim script editing) and 3 (breakpoint API)
+1. **Review or support [godot#126529](https://github.com/godotengine/godot/pull/126529) now.**
+   It is new, has no reviews, and is labelled `topic:plugin`. A comment from
+   a real plugin that would use it (in your own words) helps it get
+   reviewed. It's also the natural place to ask whether its `context` enum
+   could grow to cover scripts the script editor opens itself, which is
+   most of item 1. Testing it with the plugin and reporting back counts as
+   a review.
+2. **Pick two.** Items 1 (claim script editing) and 3 (breakpoint API)
    remove the most code. Item 3 can build on
    [#6073](https://github.com/godotengine/godot-proposals/issues/6073);
    item 1 is new.
-2. **Ask in `#editor` first**, in your own words: describe the plugin and the
+3. **Ask in `#editor` first**, in your own words: describe the plugin and the
    workaround, and ask whether a hook like `_edit_script` would be welcome
    and where it should live. This tells us if the shape is wrong before
    anyone writes a proposal.
-3. **Write the proposal yourself** from the problem, workaround and design in
+4. **Write the proposal yourself** from the problem, workaround and design in
    that item, linking the plugin as the use case and the related issues.
-4. **Support the ones that exist**: a 👍 and a use-case comment on
+5. **Support the ones that exist**: a 👍 and a use-case comment on
    [#6073](https://github.com/godotengine/godot-proposals/issues/6073),
    [#59758](https://github.com/godotengine/godot/issues/59758),
    [#12548](https://github.com/godotengine/godot-proposals/issues/12548) and
    [#9619](https://github.com/godotengine/godot-proposals/issues/9619); a
    "can reproduce" on [#126050](https://github.com/godotengine/godot/issues/126050).
-5. **Build trust with small fixes** (bugs, docs) to get past the 3-PR mark,
+6. **Build trust with small fixes** (bugs, docs) to get past the 3-PR mark,
    then offer to implement an accepted proposal yourself. Your
    [fork](https://github.com/gdey/godot) is ready for that, but Godot's AI
    rules mean the code has to be yours, not mine.
