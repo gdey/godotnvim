@@ -509,6 +509,22 @@ saves unformatted and a warning shows in Neovim.
 
 ![A script before and after :w with format on save](docs/screenshots/format-on-save.png)
 
+## Smooth scrolling
+
+Each Neovim split is drawn on its own (Neovim's `ext_multigrid` UI option),
+so when a split scrolls (`<C-e>`, `<C-d>`, the mouse wheel, a search) its
+text slides into place instead of jumping. The other splits, the statusline
+and any winbar stay still. Floating windows, such as LSP hover or the
+completion menu, are drawn on top of the splits.
+
+![Two splits scrolling smoothly with <C-d> and <C-u>](docs/screenshots/smooth-scroll.gif)
+
+![Two splits and a floating window, each drawn on its own](docs/screenshots/multigrid.png)
+
+To turn the animation off, clear Editor Settings → `godot_nvim/smooth_scroll`.
+To go back to one grid for the whole screen, clear
+`godot_nvim/multigrid`; it applies when Neovim restarts.
+
 ## Settings
 
 Editor Settings → `godot_nvim/`:
@@ -524,6 +540,8 @@ Editor Settings → `godot_nvim/`:
 | `restore_session` | on | Save the open files, cursors, splits and tabs on close and restore them on open |
 | `start_clean` | off | Start Neovim with `--clean`, without your config and plugins |
 | `link_scene_tabs` | on | Give each open scene its own Neovim tab page, and switch them together |
+| `multigrid` | on | Draw each Neovim window on its own grid (needed for smooth scrolling); applies when Neovim restarts |
+| `smooth_scroll` | on | Slide a split's text into place when it scrolls |
 
 Neovim commands: `:GodotRun`, `:GodotRunCurrent`, `:GodotRunScene`,
 `:GodotRunFile`, `:GodotPause`, `:GodotStop`, `:GodotToggleBreakpoint`, `:GodotConnections`,
@@ -541,8 +559,8 @@ Neovim commands: `:GodotRun`, `:GodotRunCurrent`, `:GodotRunScene`,
 - Some features go through Godot's editor internals because no plugin API
   exists yet. [docs/godot-api-wishlist.md](docs/godot-api-wishlist.md) lists
   each one and the Godot API that would replace it.
-- Only one grid (no `ext_multigrid`). The popup menu, cmdline and messages
-  are drawn by Neovim inside the grid.
+- The popup menu, cmdline and messages are drawn by Neovim as cells (in
+  grids of their own with `godot_nvim/multigrid`), not as Godot controls.
 
 ## Layout
 
@@ -550,8 +568,8 @@ Neovim commands: `:GodotRun`, `:GodotRunCurrent`, `:GodotRunScene`,
 | --- | --- |
 | `msgpack.gd` | MessagePack encoder and streaming decoder |
 | `nvim_rpc.gd` | Starts `nvim --embed` through `OS.execute_with_pipe`, msgpack-RPC requests and notifications |
-| `nvim_grid.gd` | `ext_linegrid` screen state (cells, highlights, cursor, mode) |
-| `nvim_view.gd` | Control that draws the grid and sends keyboard, mouse and drops to Neovim |
+| `nvim_grid.gd` | `ext_linegrid`/`ext_multigrid` screen state (each grid's cells and place, highlights, cursor, mode, scroll animation) |
+| `nvim_view.gd` | Control that draws the grids and sends keyboard, mouse and drops to Neovim |
 | `nvim_keys.gd` | Turns Godot key events into Neovim key notation |
 | `drop_text.gd` | Builds the text for dropped nodes, files and Inspector properties |
 | `color_literal.gd` | Finds `Color` literals in GDScript and writes picked colors the ways Godot's picker does |

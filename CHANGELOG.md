@@ -10,6 +10,23 @@ The release workflow turns a version's section into its GitHub release notes.
 
 ## [Unreleased]
 
+**Smooth scrolling.** Each Neovim split is now drawn on its own, so its text
+slides into place when it scrolls, and floating windows draw on top.
+Godot 4.5 or newer and Neovim 0.10 or newer, unchanged.
+
+### Added
+
+- Smooth scrolling: the view attaches with Neovim's `ext_multigrid`, placing
+  each window's grid itself, and a split that scrolls (`<C-e>`, `<C-d>`, the
+  wheel, a jump) slides into place. Other splits, the statusline and the
+  winbar stay still; deleting or inserting lines doesn't animate. Floats,
+  the completion menu and messages are grids of their own, drawn on top.
+  Clicks, drags and drops go to the window under the mouse. Editor Settings
+  `godot_nvim/smooth_scroll` turns the animation off, and
+  `godot_nvim/multigrid` goes back to one grid.
+
+  ![Two splits scrolling smoothly](docs/screenshots/smooth-scroll.gif)
+
 ## [0.6.2] - 2026-12-20
 
 **Godot 4.8 and Neovim 0.13 support, and more of the script editor.** The

@@ -11,6 +11,8 @@ const SETTING_FORMATTER := "godot_nvim/formatter_command"
 const SETTING_SESSION := "godot_nvim/restore_session"
 const SETTING_CLEAN := "godot_nvim/start_clean"
 const SETTING_SCENE_TABS := "godot_nvim/link_scene_tabs"
+const SETTING_MULTIGRID := "godot_nvim/multigrid"
+const SETTING_SMOOTH_SCROLL := "godot_nvim/smooth_scroll"
 ## Per project, and kept out of version control with the rest of .godot/.
 const _SESSION_FILE := "res://.godot/godot_nvim/session.vim"
 
@@ -90,6 +92,8 @@ func _enter_tree() -> void:
 	view.session_file = _session_file()
 	view.clean = es.get_setting(SETTING_CLEAN)
 	view.link_scene_tabs = es.get_setting(SETTING_SCENE_TABS)
+	view.multigrid = es.get_setting(SETTING_MULTIGRID)
+	view.smooth_scroll = es.get_setting(SETTING_SMOOTH_SCROLL)
 	if es.get_setting(SETTING_LSP):
 		view.lsp_host = es.get_setting("network/language_server/remote_host")
 		view.lsp_port = es.get_setting("network/language_server/remote_port")
@@ -140,6 +144,7 @@ func _enter_tree() -> void:
 	es.settings_changed.connect(_sync_session)
 	es.settings_changed.connect(_sync_clean)
 	es.settings_changed.connect(_sync_scene_tabs_setting)
+	es.settings_changed.connect(_sync_grid_settings)
 	# Picking a text editor theme sets its colors only when the editor theme
 	# is rebuilt, after settings_changed and without another one.
 	view.theme_changed.connect(_sync_theme)
@@ -804,6 +809,24 @@ func _sync_clean() -> void:
 		view.restart()
 	else:
 		view.notify("godot_nvim: Start Clean applies when Neovim restarts. Save, then :qa", 3)
+
+## Smooth scrolling applies at once; multigrid when Neovim restarts (like
+## start_clean, right away unless that would lose unsaved changes).
+func _sync_grid_settings() -> void:
+	if view == null:
+		return
+	var es := EditorInterface.get_editor_settings()
+	view.smooth_scroll = es.get_setting(SETTING_SMOOTH_SCROLL)
+	var multigrid: bool = es.get_setting(SETTING_MULTIGRID)
+	if multigrid == view.multigrid:
+		return
+	view.multigrid = multigrid
+	if _unsaved.is_empty():
+		view.restart()
+	else:
+		view.notify("godot_nvim: Multigrid applies when Neovim restarts. Save, then :qa", 3)
+
+
 # --- Scene tabs --------------------------------------------------------------
 
 ## How Neovim knows a scene: its path, or its root's id while it has none.
@@ -1196,3 +1219,8 @@ func _ensure_settings() -> void:
 		es.set_setting(SETTING_SCENE_TABS, true)
 	es.set_initial_value(SETTING_SCENE_TABS, true, false)
 	es.add_property_info({"name": SETTING_SCENE_TABS, "type": TYPE_BOOL})
+	for setting in [SETTING_MULTIGRID, SETTING_SMOOTH_SCROLL]:
+		if not es.has_setting(setting):
+			es.set_setting(setting, true)
+		es.set_initial_value(setting, true, false)
+		es.add_property_info({"name": setting, "type": TYPE_BOOL})

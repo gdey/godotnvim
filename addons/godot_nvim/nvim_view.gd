@@ -47,6 +47,16 @@ signal nvim_exited
 @export var link_scene_tabs := false
 ## Start Neovim again (on the last file) if it exits on its own, e.g. :qa.
 @export var auto_restart := true
+## Attach with ext_multigrid: each Neovim window gets a grid of its own,
+## which the view places, so windows can scroll smoothly. Takes effect
+## when Neovim (re)starts.
+@export var multigrid := true
+## Slide a window's text when it scrolls instead of jumping (needs
+## [member multigrid]).
+@export var smooth_scroll := true:
+	set(v):
+		smooth_scroll = v
+		grid.smooth_scroll = v
 ## Key presses matching these go to the editor instead of Neovim, so editor
 ## shortcuts (such as running the project) keep working.
 var passthrough_shortcuts: Array[Shortcut] = []
@@ -88,7 +98,16 @@ var _restarting := false
 var _pending_open := []
 ## [scenes, closed, current] given to sync_scenes before [member entered].
 var _pending_scenes := []
-var _last_mouse_cell := Vector2i(-1, -1)
+var _last_mouse_target := []
+## The grid the mouse button went down on.
+var _mouse_grid := 0
+## Neovim was attached with ext_multigrid.
+var _multigrid := false
+## Grid id -> its canvas items (see _items_for).
+var _items := {}
+var _cursor_item := RID()
+## A scroll animation ran last frame.
+var _animating := false
 var _color_popup: NvimColorPopup
 ## [buf, row, byte column] of the literal the color popup edits.
 var _color_at := []
@@ -115,7 +134,6 @@ func _init() -> void:
 func _ready() -> void:
 	rpc.notification.connect(_on_notification)
 	rpc.exited.connect(_on_exited)
-	grid.flushed.connect(queue_redraw)
 	resized.connect(_on_resized)
 	_update_metrics()
 
@@ -163,8 +181,12 @@ func _reclaim_focus() -> void:
 		DisplayServer.window_set_ime_active(false, wid)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	rpc.poll()
+	var moving := grid.animate(delta)
+	if attached and (moving or _animating):
+		_place_items()
+	_animating = moving
 
 
 func start() -> Error:
@@ -192,6 +214,7 @@ func stop() -> void:
 	entered = false
 	_pending_scenes = []
 	rpc.stop()
+	_free_all_items()
 
 
 ## Quits Neovim (saving the session) and starts it again on the last file,
@@ -373,7 +396,11 @@ func _on_api_info(err: Variant, res: Variant) -> void:
 	# small for its startup messages; _on_resized fixes the size later.
 	if dims.x < 20 or dims.y < 5:
 		dims = Vector2i(80, 24)
-	rpc.request("nvim_ui_attach", [dims.x, dims.y, {"ext_linegrid": true, "rgb": true}])
+	_multigrid = multigrid
+	grid = NvimGrid.new()
+	grid.smooth_scroll = smooth_scroll
+	grid.flushed.connect(_on_flushed)
+	rpc.request("nvim_ui_attach", [dims.x, dims.y, {"ext_linegrid": true, "ext_multigrid": _multigrid, "rgb": true}])
 	attached = true
 	attached_to_nvim.emit()
 	if _restarting and _last_file != "":
@@ -438,6 +465,7 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_PREDELETE:
 			rpc.stop()
+			_free_all_items()
 		NOTIFICATION_THEME_CHANGED:
 			# Icons follow the editor theme.
 			for path in _icon_chars:
@@ -446,11 +474,11 @@ func _notification(what: int) -> void:
 		NOTIFICATION_FOCUS_ENTER:
 			if attached:
 				rpc.request("nvim_ui_set_focus", [true])
-			queue_redraw()
+			_draw_cursor()
 		NOTIFICATION_FOCUS_EXIT:
 			if attached:
 				rpc.request("nvim_ui_set_focus", [false])
-			queue_redraw()
+			_draw_cursor()
 
 
 func _on_resized() -> void:
@@ -479,7 +507,7 @@ func _update_metrics() -> void:
 	_cell = Vector2(ceilf(f.get_char_size("M".unicode_at(0), font_size).x), ceilf(f.get_height(font_size)))
 	_ascent = f.get_ascent(font_size)
 	_on_resized()
-	queue_redraw()
+	_repaint(true)
 
 
 func _font_for(a: Dictionary) -> Font:
@@ -498,51 +526,150 @@ func _font_for(a: Dictionary) -> Font:
 
 
 # --- Drawing -----------------------------------------------------------------
+#
+# Each grid draws into canvas items of its own, children of the view's:
+# root (placed at the grid's position, clipped to it) holds "fixed" (rows
+# outside the scroll region, such as a winbar) and "region" (clipped to the
+# scroll region), which holds "content" (the region's rows and the rows that
+# scrolled out of it). A scroll animation only moves "content", so frames
+# in between draw no text. Cells are drawn again only when Neovim changes
+# them.
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), grid.default_bg)
-	for r in grid.height:
-		_draw_row(r)
-	if grid.height > 0:
-		_draw_cursor()
 
 
-func _draw_row(r: int) -> void:
-	var t := grid.text[r]
-	var ids := grid.hl[r]
-	var y := r * _cell.y
+func _on_flushed() -> void:
+	_repaint(grid.colors_dirty)
+	grid.colors_dirty = false
+
+
+## Draws grids whose cells changed (all of them with [param all]), then
+## places every grid and the cursor.
+func _repaint(all := false) -> void:
+	if not attached:
+		return
+	for id in grid.grids:
+		var g: NvimGrid.Grid = grid.grids[id]
+		if all or g.dirty:
+			_paint(g)
+			g.dirty = false
+	for id in _items.keys():
+		if not grid.grids.has(id):
+			_free_items(id)
+	_place_items()
+	queue_redraw()
+
+
+func _items_for(g: NvimGrid.Grid) -> Dictionary:
+	if not _items.has(g.id):
+		var rs := RenderingServer
+		var root := rs.canvas_item_create()
+		rs.canvas_item_set_parent(root, get_canvas_item())
+		rs.canvas_item_set_clip(root, true)
+		var fixed := rs.canvas_item_create()
+		rs.canvas_item_set_parent(fixed, root)
+		var region := rs.canvas_item_create()
+		rs.canvas_item_set_parent(region, root)
+		rs.canvas_item_set_clip(region, true)
+		var content := rs.canvas_item_create()
+		rs.canvas_item_set_parent(content, region)
+		_items[g.id] = {"root": root, "fixed": fixed, "region": region, "content": content}
+	return _items[g.id]
+
+
+func _free_items(id: int) -> void:
+	var it: Dictionary = _items[id]
+	for k in ["content", "region", "fixed", "root"]:
+		RenderingServer.free_rid(it[k])
+	_items.erase(id)
+
+
+func _free_all_items() -> void:
+	for id in _items.keys():
+		_free_items(id)
+	if _cursor_item.is_valid():
+		RenderingServer.free_rid(_cursor_item)
+		_cursor_item = RID()
+
+
+## [top, bottom) rows of [param g] that scroll.
+static func _region(g: NvimGrid.Grid) -> Vector2i:
+	if g.scroll_bot > g.scroll_top:
+		return Vector2i(g.scroll_top, mini(g.scroll_bot, g.height))
+	return Vector2i(0, g.height)
+
+
+func _paint(g: NvimGrid.Grid) -> void:
+	var it := _items_for(g)
+	RenderingServer.canvas_item_clear(it["fixed"])
+	RenderingServer.canvas_item_clear(it["content"])
+	var reg := _region(g)
+	for r in g.height:
+		var ci: RID = it["content"] if r >= reg.x and r < reg.y else it["fixed"]
+		_draw_row(ci, g.text[r], g.hl[r], r * _cell.y)
+	for k in g.scrollback:
+		_draw_row(it["content"], g.scrollback[k][0], g.scrollback[k][1], k * _cell.y)
+
+
+## Moves every grid's items to where the grid is now, in drawing order.
+func _place_items() -> void:
+	var rs := RenderingServer
+	var shown := {}
+	var i := 0
+	for g in grid.ordered():
+		var it := _items_for(g)
+		shown[g.id] = true
+		var px := Vector2(g.width, g.height) * _cell
+		rs.canvas_item_set_visible(it["root"], true)
+		rs.canvas_item_set_draw_index(it["root"], i)
+		rs.canvas_item_set_transform(it["root"], Transform2D(0, g.pos * _cell))
+		rs.canvas_item_set_custom_rect(it["root"], true, Rect2(Vector2.ZERO, px))
+		var reg := _region(g)
+		rs.canvas_item_set_custom_rect(it["region"], true, Rect2(0, reg.x * _cell.y, px.x, (reg.y - reg.x) * _cell.y))
+		rs.canvas_item_set_transform(it["content"], Transform2D(0, Vector2(0, g.scroll_offset * _cell.y)))
+		i += 1
+	for id in _items:
+		if not shown.has(id):
+			rs.canvas_item_set_visible(_items[id]["root"], false)
+	_draw_cursor()
+
+
+func _draw_row(ci: RID, t: PackedStringArray, ids: PackedInt32Array, y: float) -> void:
+	var width := t.size()
 	var c := 0
-	while c < grid.width:
+	while c < width:
 		var id := ids[c]
 		var start := c
-		var s := ""
-		while c < grid.width and ids[c] == id:
-			s += t[c]
+		var blank := true
+		while c < width and ids[c] == id:
+			if blank and t[c] != " " and t[c] != "":
+				blank = false
 			c += 1
 		var cols := grid.colors(id)
 		var x := start * _cell.x
 		var w := (c - start) * _cell.x
-		if cols[1] != grid.default_bg:
-			draw_rect(Rect2(x, y, w, _cell.y), cols[1])
+		# Every cell paints its background: grids stack over each other.
+		RenderingServer.canvas_item_add_rect(ci, Rect2(x, y, w, _cell.y), cols[1])
 		var a := grid.attr(id)
-		if s.strip_edges() != "":
+		if not blank:
 			# One glyph per cell: bold/italic variants and fractional advances
 			# would otherwise drift off the grid over a run.
 			var f := _font_for(a)
 			for i in range(start, c):
 				var tex: Texture2D = _icon_textures.get(t[i]) if t[i].length() == 1 and t[i].unicode_at(0) >= ICON_BASE else null
 				if tex:
-					_draw_icon(tex, i, y, i + 1 < grid.width and t[i + 1] == " ")
+					_draw_icon(ci, tex, i, y, i + 1 < width and t[i + 1] == " ")
 					continue
 				if t[i] != "" and t[i] != " ":
-					draw_string(f, Vector2(i * _cell.x, y + _ascent), t[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, cols[0])
-		_draw_decorations(a, cols, x, y, w)
+					f.draw_string(ci, Vector2(i * _cell.x, y + _ascent), t[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, cols[0])
+		_draw_decorations(ci, a, cols, x, y, w)
 
 
 ## [param tex] at cell [param col] of the row at [param y], over the next
 ## cell too when [param two] (it is a space): icons are square, cells tall.
 ## Previews keep their aspect.
-func _draw_icon(tex: Texture2D, col: int, y: float, two: bool) -> void:
+func _draw_icon(ci: RID, tex: Texture2D, col: int, y: float, two: bool) -> void:
 	var w := _cell.x * (2 if two else 1)
 	var side := minf(w, _cell.y) - 2
 	var ts := tex.get_size()
@@ -550,17 +677,18 @@ func _draw_icon(tex: Texture2D, col: int, y: float, two: bool) -> void:
 	if ts.x > 0 and ts.y > 0:
 		sz = ts * (side / maxf(ts.x, ts.y))
 	var pos := Vector2(col * _cell.x + (w - sz.x) / 2, y + (_cell.y - sz.y) / 2)
-	draw_texture_rect(tex, Rect2(pos, sz), false)
+	tex.draw_rect(ci, Rect2(pos, sz), false)
 
 
-func _draw_decorations(a: Dictionary, cols: Array[Color], x: float, y: float, w: float) -> void:
+func _draw_decorations(ci: RID, a: Dictionary, cols: Array[Color], x: float, y: float, w: float) -> void:
+	var rs := RenderingServer
 	var base := y + _cell.y - 1
 	var sp: Color = cols[2] if a.has("special") else cols[0]
 	if a.get("underline", false):
-		draw_line(Vector2(x, base), Vector2(x + w, base), sp)
+		rs.canvas_item_add_line(ci, Vector2(x, base), Vector2(x + w, base), sp)
 	if a.get("underdouble", false):
-		draw_line(Vector2(x, base), Vector2(x + w, base), sp)
-		draw_line(Vector2(x, base - 2), Vector2(x + w, base - 2), sp)
+		rs.canvas_item_add_line(ci, Vector2(x, base), Vector2(x + w, base), sp)
+		rs.canvas_item_add_line(ci, Vector2(x, base - 2), Vector2(x + w, base - 2), sp)
 	if a.get("undercurl", false) or a.get("underdashed", false) or a.get("underdotted", false):
 		var pts := PackedVector2Array()
 		var step := 2.0
@@ -571,21 +699,33 @@ func _draw_decorations(a: Dictionary, cols: Array[Color], x: float, y: float, w:
 			px += step
 			i += 1
 		if pts.size() > 1:
-			draw_polyline(pts, sp)
+			rs.canvas_item_add_polyline(ci, pts, PackedColorArray([sp]))
 	if a.get("strikethrough", false):
 		var mid := y + _cell.y / 2
-		draw_line(Vector2(x, mid), Vector2(x + w, mid), cols[0])
+		rs.canvas_item_add_line(ci, Vector2(x, mid), Vector2(x + w, mid), cols[0])
 
 
 func _draw_cursor() -> void:
-	var r := clampi(grid.cursor_row, 0, grid.height - 1)
-	var c := clampi(grid.cursor_col, 0, grid.width - 1)
+	if not attached:
+		return
+	var rs := RenderingServer
+	if not _cursor_item.is_valid():
+		_cursor_item = rs.canvas_item_create()
+		rs.canvas_item_set_parent(_cursor_item, get_canvas_item())
+		rs.canvas_item_set_draw_index(_cursor_item, 1 << 20)
+	var ci := _cursor_item
+	rs.canvas_item_clear(ci)
+	var g := grid.cursor_owner()
+	if g.height == 0 or g.width == 0 or grid.height == 0:
+		return
+	var r := clampi(grid.cursor_local.y, 0, g.height - 1)
+	var c := clampi(grid.cursor_local.x, 0, g.width - 1)
 	var info: Dictionary = grid.mode_info.get(grid.mode, {})
 	var shape: String = info.get("cursor_shape", "block")
 	var pct: float = info.get("cell_percentage", 100) / 100.0
 	if pct <= 0:
 		pct = 1.0
-	var id := grid.hl[r][c]
+	var id := g.hl[r][c]
 	var cols := grid.colors(id)
 	var cur_bg := cols[0]
 	var cur_fg := cols[1]
@@ -594,23 +734,28 @@ func _draw_cursor() -> void:
 		var cc := grid.colors(cid)
 		cur_bg = cc[1]
 		cur_fg = cc[0]
-	var pos := Vector2(c * _cell.x, r * _cell.y)
-	var wide := c + 1 < grid.width and grid.text[r][c + 1] == ""
+	var pos := (g.pos + Vector2(c, r)) * _cell
+	var reg := _region(g)
+	if r >= reg.x and r < reg.y:
+		pos.y += g.scroll_offset * _cell.y
+	var wide := c + 1 < g.width and g.text[r][c + 1] == ""
 	var cw := _cell.x * (2 if wide else 1)
 	if not has_focus():
-		draw_rect(Rect2(pos, Vector2(cw, _cell.y)), cur_bg, false, 1.0)
+		var box := Rect2(pos + Vector2(0.5, 0.5), Vector2(cw, _cell.y) - Vector2.ONE)
+		rs.canvas_item_add_polyline(ci, PackedVector2Array([box.position, Vector2(box.end.x, box.position.y),
+			box.end, Vector2(box.position.x, box.end.y), box.position]), PackedColorArray([cur_bg]))
 		return
 	match shape:
 		"vertical":
-			draw_rect(Rect2(pos, Vector2(maxf(cw * pct, 1), _cell.y)), cur_bg)
+			rs.canvas_item_add_rect(ci, Rect2(pos, Vector2(maxf(cw * pct, 1), _cell.y)), cur_bg)
 		"horizontal":
 			var h := maxf(_cell.y * pct, 1)
-			draw_rect(Rect2(pos + Vector2(0, _cell.y - h), Vector2(cw, h)), cur_bg)
+			rs.canvas_item_add_rect(ci, Rect2(pos + Vector2(0, _cell.y - h), Vector2(cw, h)), cur_bg)
 		_:
-			draw_rect(Rect2(pos, Vector2(cw, _cell.y)), cur_bg)
-			var ch := grid.text[r][c]
+			rs.canvas_item_add_rect(ci, Rect2(pos, Vector2(cw, _cell.y)), cur_bg)
+			var ch := g.text[r][c]
 			if ch.strip_edges() != "":
-				draw_string(_font_for(grid.attr(id)), pos + Vector2(0, _ascent), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, cur_fg)
+				_font_for(grid.attr(id)).draw_string(ci, pos + Vector2(0, _ascent), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, cur_fg)
 
 
 # --- Input -------------------------------------------------------------------
@@ -632,21 +777,20 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseMotion:
 		if _mouse_button != "":
-			var cell := _cell_at(event.position)
-			if cell != _last_mouse_cell:
-				_last_mouse_cell = cell
-				_send_mouse(_mouse_button, "drag", event, cell)
+			var target := _mouse_target(event.position, true)
+			if target != _last_mouse_target:
+				_last_mouse_target = target
+				_send_mouse(_mouse_button, "drag", event, target)
 			accept_event()
 
 
 func _mouse_button_event(e: InputEventMouseButton) -> void:
-	var cell := _cell_at(e.position)
 	match e.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
 			if e.pressed:
 				var dir: String = {MOUSE_BUTTON_WHEEL_UP: "up", MOUSE_BUTTON_WHEEL_DOWN: "down",
 					MOUSE_BUTTON_WHEEL_LEFT: "left", MOUSE_BUTTON_WHEEL_RIGHT: "right"}[e.button_index]
-				_send_mouse("wheel", dir, e, cell)
+				_send_mouse("wheel", dir, e, _mouse_target(e.position, false))
 			return
 	var button: String = {MOUSE_BUTTON_LEFT: "left", MOUSE_BUTTON_RIGHT: "right",
 		MOUSE_BUTTON_MIDDLE: "middle"}.get(e.button_index, "")
@@ -654,16 +798,33 @@ func _mouse_button_event(e: InputEventMouseButton) -> void:
 		return
 	if e.pressed:
 		grab_focus()
+		var target := _mouse_target(e.position, false)
 		_mouse_button = button
-		_last_mouse_cell = cell
-		_send_mouse(button, "press", e, cell)
+		_mouse_grid = target[0]
+		_last_mouse_target = target
+		_send_mouse(button, "press", e, target)
 	else:
+		_send_mouse(button, "release", e, _mouse_target(e.position, true))
 		_mouse_button = ""
-		_send_mouse(button, "release", e, cell)
 
 
-func _send_mouse(button: String, action: String, e: InputEventWithModifiers, cell: Vector2i) -> void:
-	rpc.request("nvim_input_mouse", [button, action, NvimKeys.modifiers(e), 0, cell.y, cell.x])
+## [grid, row, col] for the mouse at [param p]. With multigrid, the grid
+## under it (the pressed one while dragging, so a drag keeps to one
+## window); else grid 0, the screen.
+func _mouse_target(p: Vector2, drag: bool) -> Array:
+	var cell := _cell_at(p)
+	if not _multigrid:
+		return [0, cell.y, cell.x]
+	if drag and grid.grids.has(_mouse_grid):
+		var g: NvimGrid.Grid = grid.grids[_mouse_grid]
+		var l := cell - Vector2i(g.pos.round())
+		return [g.id, clampi(l.y, 0, maxi(g.height - 1, 0)), clampi(l.x, 0, maxi(g.width - 1, 0))]
+	var hit := grid.grid_at(cell)
+	return [hit[0].id, hit[1].y, hit[1].x]
+
+
+func _send_mouse(button: String, action: String, e: InputEventWithModifiers, target: Array) -> void:
+	rpc.request("nvim_input_mouse", [button, action, NvimKeys.modifiers(e), target[0], target[1], target[2]])
 
 
 func _cell_at(p: Vector2) -> Vector2i:
@@ -692,7 +853,11 @@ func _drop_data(at: Vector2, data: Variant) -> void:
 func drop_text_at(cell: Vector2i, res: Dictionary) -> void:
 	# One Lua call: nvim_input is a "fast" API that Neovim acts on before
 	# queued requests, so sending the payload separately would race the input.
-	rpc.request("nvim_exec_lua", ["godot_nvim.queue_drop(...)", [res["kind"], res["text"], cell.y, cell.x]])
+	var target := [0, cell.y, cell.x]
+	if _multigrid:
+		var hit := grid.grid_at(cell)
+		target = [hit[0].id, hit[1].y, hit[1].x]
+	rpc.request("nvim_exec_lua", ["godot_nvim.queue_drop(...)", [res["kind"], res["text"], target[1], target[2], target[0]]])
 
 
 # --- Colors --------------------------------------------------------------------
@@ -776,7 +941,7 @@ func _request_icon(path: String, ch: String) -> void:
 	if resource_icon.is_valid():
 		resource_icon.call(path, func(tex: Texture2D) -> void:
 			_icon_textures[ch] = tex
-			queue_redraw())
+			_repaint(true))
 
 
 func _type_of(path: String) -> String:

@@ -32,6 +32,7 @@ func _init() -> void:
 	await _test_lsp_late_start()
 	await _test_focus_steal()
 	await _test_reparent()
+	await _test_multigrid()
 	print("FAILED: %d" % _failures if _failures else "ALL PASSED")
 	quit(1 if _failures else 0)
 
@@ -1579,3 +1580,71 @@ func _test_project_errors_symlink() -> void:
 	view.queue_free()
 	DirAccess.remove_absolute(link)
 	_remove_dir(real)
+
+
+## ext_multigrid: each window is a grid of its own, placed by the view;
+## floats go on top; a window that scrolls slides into place; the mouse and
+## drops reach the window under them.
+func _test_multigrid() -> void:
+	print("multigrid")
+	var view := NvimView.new()
+	view.nvim_path = _nvim_path()
+	view.nvim_args = PackedStringArray(["--clean", "-n"])
+	view.size = Vector2(800, 400)
+	root.add_child(view)
+	view.start()
+	check(await _wait(func(): return view.attached and view.grid.height > 0), "multigrid view attached")
+	await _req(view, "nvim_exec_lua", ["vim.o.laststatus = 2 vim.o.signcolumn = 'no' vim.wo.number = false "
+		+ "vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.tbl_map(function(i) return 'line ' .. i end, vim.fn.range(1, 200))) "
+		+ "vim.cmd('vsplit')", []])
+	var wins := func() -> Array:
+		return view.grid.ordered().filter(func(g): return g.kind == "win")
+	check(await _wait(func(): return wins.call().size() == 2), "two window grids: %d" % wins.call().size())
+	var w: Array = wins.call()
+	w.sort_custom(func(a, b): return a.pos.x < b.pos.x)
+	var left: NvimGrid.Grid = w[0]
+	var right: NvimGrid.Grid = w[1]
+	check(left.pos == Vector2.ZERO and right.pos.x > left.width, "windows side by side: %s, %s" % [left.pos, right.pos])
+	check(await _wait(func(): return view.grid.row_string(0).begins_with("line 1 ") and view.grid.row_string(0).substr(int(right.pos.x)).begins_with("line 1")),
+		"screen row shows both windows: '%s'" % view.grid.row_string(0))
+	# Scrolling slides the window; deleting a line doesn't.
+	var cur: NvimGrid.Grid = view.grid.cursor_owner()
+	view.rpc.request("nvim_input", ["<C-e><C-e><C-e>"])
+	check(await _wait(func(): return cur.is_scrolling()), "<C-e> starts a scroll animation")
+	check(cur.scroll_offset > 0 and not cur.scrollback.is_empty(), "rows that left the window are kept: offset %.2f, %d kept" % [cur.scroll_offset, cur.scrollback.size()])
+	check(await _wait(func(): return not cur.is_scrolling(), 2000), "the animation settles")
+	check(view.grid.row_string(0).begins_with("line 4 "), "window scrolled by 3: '%s'" % view.grid.row_string(0).substr(0, 20))
+	await _req(view, "nvim_input", ["5jdd"])
+	await create_timer(0.2).timeout
+	check(not cur.is_scrolling(), "dd doesn't animate")
+	# A float draws over the windows.
+	await _req(view, "nvim_exec_lua", ["local b = vim.api.nvim_create_buf(false, true) "
+		+ "vim.api.nvim_buf_set_lines(b, 0, -1, false, {'FLOATTEXT'}) "
+		+ "vim.api.nvim_open_win(b, false, {relative = 'editor', row = 2, col = 5, width = 12, height = 1})", []])
+	check(await _wait(func(): return view.grid.row_string(2).substr(5).begins_with("FLOATTEXT")), "float drawn over the windows: '%s'" % view.grid.row_string(2))
+	# A click in the window on the right (the cursor is in the left one)
+	# reaches that window.
+	var before: Array = await _req(view, "nvim_get_current_win", [])
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = (right.pos + Vector2(2, 4) + Vector2(0.5, 0.5)) * view.cell_size()
+	click.pressed = true
+	view._gui_input(click)
+	click.pressed = false
+	view._gui_input(click)
+	await create_timer(0.2).timeout
+	var after: Array = await _req(view, "nvim_get_current_win", [])
+	check(after[1].as_int() != before[1].as_int(), "click moved to the other window")
+	# A drop on the left window's row 0 lands there, though the cursor is
+	# in the right one.
+	view.drop_text_at(Vector2i(1, 0), {"kind": "lines", "text": "# dropped\n"})
+	var line: Array = [null, null]
+	for i in 20:
+		line = await _req(view, "nvim_exec_lua", ["return {vim.api.nvim_get_current_win() == ..., vim.api.nvim_get_current_line()}", [before[1]]])
+		if line[1] is Array and line[1][1] == "# dropped":
+			break
+		await create_timer(0.1).timeout
+	check(line[1] is Array and line[1] == [true, "# dropped"], "drop reached the window under it: %s" % [line])
+	view.stop()
+	view.queue_free()
+	await process_frame

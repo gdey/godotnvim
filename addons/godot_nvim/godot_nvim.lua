@@ -1784,12 +1784,14 @@ vim.api.nvim_create_user_command("GodotErrors", function(o) M.check_project(o.ba
 
 M.pending = nil
 
--- Queues a click at the screen cell and then drop(), so the text lands
+-- Queues a click at the cell (of grid `grid` with multigrid, else the
+-- screen) and then drop(), so the text lands
 -- where the mouse released the drag.
-function M.queue_drop(kind, text, row, col)
+function M.queue_drop(kind, text, row, col, grid)
   M.pending = { kind = kind, text = text }
-  vim.api.nvim_input_mouse("left", "press", "", 0, row, col)
-  vim.api.nvim_input_mouse("left", "release", "", 0, row, col)
+  grid = grid or 0
+  vim.api.nvim_input_mouse("left", "press", "", grid, row, col)
+  vim.api.nvim_input_mouse("left", "release", "", grid, row, col)
   vim.api.nvim_input("<Cmd>lua godot_nvim.drop()<CR>")
 end
 
