@@ -107,3 +107,10 @@
     One menu item makes copies of your editor feature profiles with the Script
     tab hidden, so Neovim is the only script editor. Attach Script stays in
     the Scene dock.
+- title: Smooth scrolling
+  image: multigrid.webp
+  alt: Two Neovim splits and a floating window, each drawn on its own
+  docs: smooth-scrolling
+  text: >-
+    Each split is drawn on its own, so its text slides into place when it
+    scrolls while the rest of the screen stays still. Floats draw on top.

@@ -37,6 +37,8 @@ usual.
   the last file.
 - Find in Files results open in Neovim at the match, and Replace in Files
   reloads the buffers of the files it changed, keeping unsaved edits.
+- Smooth scrolling: each split is drawn on its own, and its text slides into
+  place when it scrolls. Floating windows draw on top of the splits.
 
 **Drag and drop**
 
@@ -184,6 +186,8 @@ Editor Settings → `godot_nvim/` (some need Advanced Settings on):
 | `formatter_command` | empty: `gdscript-formatter`, else `gdformat -` | The formatter command; reads stdin, prints the result |
 | `restore_session` | on | Save the open files, cursors, splits and tabs on close and restore them on open |
 | `link_scene_tabs` | on | Give each open scene its own Neovim tab page, and switch them together |
+| `multigrid` | on | Draw each Neovim window on its own grid (needed for smooth scrolling); applies when Neovim restarts |
+| `smooth_scroll` | on | Slide a split's text into place when it scrolls |
 | `start_clean` | off | Start Neovim with `--clean`, without your config and plugins, to rule them out when something misbehaves |
 
 From your Neovim config:
@@ -204,18 +208,19 @@ Shortcuts.
 
 The plugin starts `nvim --embed` with `OS.execute_with_pipe` and talks to it
 over msgpack-RPC, written in GDScript with no native code. Neovim draws
-through the `ext_linegrid` UI protocol into a Control on the editor's main
-screen, which sends keyboard, mouse and drop events back. A Lua module loaded
-into Neovim handles the Neovim side: save and buffer notifications, `:q`,
-sessions, signs, LSP setup and the commands. An EditorDebuggerPlugin forwards
-the debugger's go-to-line and breakpoint events.
+through the `ext_multigrid` UI protocol, one grid per window, into a Control
+on the editor's main screen, which sends keyboard, mouse and drop events
+back. A Lua module loaded into Neovim handles the Neovim side: save and
+buffer notifications, `:q`, sessions, signs, LSP setup and the commands. An
+EditorDebuggerPlugin forwards the debugger's go-to-line and breakpoint
+events.
 
 | File | What it does |
 | --- | --- |
 | `msgpack.gd` | MessagePack encoder and streaming decoder |
 | `nvim_rpc.gd` | Starts `nvim --embed`, msgpack-RPC requests and notifications |
-| `nvim_grid.gd` | `ext_linegrid` screen state (cells, highlights, cursor, mode) |
-| `nvim_view.gd` | Control that draws the grid and sends keyboard, mouse and drops to Neovim |
+| `nvim_grid.gd` | `ext_linegrid`/`ext_multigrid` screen state (each grid's cells and place, highlights, cursor, mode, scroll animation) |
+| `nvim_view.gd` | Control that draws the grids and sends keyboard, mouse and drops to Neovim |
 | `nvim_keys.gd` | Turns Godot key events into Neovim key notation |
 | `drop_text.gd` | Builds the text for dropped nodes, files and Inspector properties |
 | `godot_nvim.lua` | Neovim side: notifications, `:q` handling, sessions, drops, signs, LSP setup, commands |
@@ -233,8 +238,8 @@ the debugger's go-to-line and breakpoint events.
   files get a tab in the script editor, and shaders may open the shader
   editor panel. The engine does this before any plugin sees the file. Edit in
   Neovim only, or the copies can drift apart.
-- Only one grid (no `ext_multigrid`): the popup menu, cmdline and messages
-  are drawn by Neovim inside the grid.
+- The popup menu, cmdline and messages are drawn by Neovim as cells, not as
+  Godot controls.
 - Scenes and `.tres` resources still open in their usual editors.
 - The session doesn't save options, mappings or windows on scratch buffers
   such as file trees, and deleted files don't come back.
@@ -292,4 +297,4 @@ only the Neovim tab (a `-neovim` editor profile).
   `inspector-drop.webp`, `run-file.webp`, `session-restore.webp`,
   `scene-tabs.webp`, `signals-go-to-method.webp`, `project-errors.webp`,
   `color-picker.webp`, `resource-icons.webp`, `debugger-current-line.webp`,
-  `signal-method.webp`
+  `signal-method.webp`, `multigrid.webp`
